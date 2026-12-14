@@ -58,6 +58,11 @@ namespace Swompi.Core
         // cached switch cell for the press animation
         public int SwitchX = -1, SwitchY = -1;
 
+        // terrain cache: static picture (cave backdrop, brick walls, soil cells) in field size (1056x624).
+        // It is rasterised once per level; when the digging brush clears a soil tile its patch is repainted.
+        Canvas terrain;
+        int terrainW, terrainH;
+
         public void Reset(Simulation sim, LevelDef def)
         {
             Sim = sim; Def = def;
@@ -70,6 +75,7 @@ namespace Swompi.Core
             Shake = 0f; DuckFlash = 0f; IconBump = 0f; StarPop = 0f; StarsShown = 0; StarSoundTimer = 0f;
             BathSplash = 0f; PoisonFlash = 0f; HintAlpha = 1f; Bowls = 0f;
             ClickRipple = 0f;
+            terrain = null;
             for (int y = 0; y < sim.Height; y++)
             {
                 for (int x = 0; x < sim.Width; x++)
@@ -148,9 +154,8 @@ namespace Swompi.Core
                 switch (ev.Type)
                 {
                     case SimEventType.Dig:
-                        DigDustTimer -= 1f;
-                        if ((Sim.Steps % 3) == 0) SpawnDust(ev.X, ev.Y, 2);
-                        if (soundOn && (Sim.Steps % 4) == 0) playSound(SfxId.Dig);
+                        // the soil tile was cleared completely: repaint its patch (plus the rims)
+                        EraseTerrainTile((int)ev.X, (int)ev.Y);
                         break;
                     case SimEventType.DigItem:
                         SpawnSparkles(ev.X, ev.Y, 14);
@@ -201,6 +206,16 @@ namespace Swompi.Core
                 }
             }
             events.Clear();
+
+            // digging feedback: dust puffs and a soft crunch while the brush removes cells
+            if (Sim.DugPending > 0)
+            {
+                DigDustTimer -= 1f;
+                int puffs = MathUtil.Min(4, 1 + Sim.DugPending / 10);
+                if ((Sim.Steps % 2) == 0 || Sim.DugPending > 12) SpawnDust(Sim.LastDugX, Sim.LastDugY, puffs);
+                if (soundOn && Sim.Steps % 5 == 0) playSound(SfxId.Dig);
+                Sim.DugPending = 0;
+            }
         }
 
         public void Update(float dt, bool soundOn, Action<SfxId> playSound)
@@ -232,7 +247,7 @@ namespace Swompi.Core
                     for (int x = 0; x < Sim.Width; x++)
                     {
                         int idx = y * Sim.Width + x;
-                        if (Sim.Base[idx] == CellBase.WaterSource && Sim.WaterBudget[idx] > 0f)
+                        if (Sim.Base[idx] == CellBase.WaterSource && Sim.SourceBudget(idx) > 0f)
                         {
                             if (Particles.Count < 260)
                             {
@@ -247,7 +262,7 @@ namespace Swompi.Core
                                 Particles.Add(p);
                             }
                         }
-                        else if (Sim.Base[idx] == CellBase.PoisonSource && Sim.PoisonBudget[idx] > 0f)
+                        else if (Sim.Base[idx] == CellBase.PoisonSource && Sim.SourceBudget(idx) > 0f)
                         {
                             if (Particles.Count < 260)
                             {
@@ -347,80 +362,12 @@ namespace Swompi.Core
             float ox = FieldX + shakeX, oy = FieldY + shakeY;
             float t = AnimTime;
 
-            // 1) base tiles
-            for (int y = 0; y < H; y++)
-            {
-                for (int x = 0; x < W; x++)
-                {
-                    int i = y * W + x;
-                    CellBase b = Sim.Base[i];
-                    bool dug = Sim.Dug[i];
-                    int px = (int)(ox + x * ts), py = (int)(oy + (H - 1 - y) * ts);
-                    if (b == CellBase.Wall)
-                    {
-                        Art.DrawWallTile(c, px, py, x, H - 1 - y, (int)ts);
-                        continue;
-                    }
-                    if (b == CellBase.Dirt || b == CellBase.DirtItem)
-                    {
-                        if (!dug) Art.DrawDirtTile(c, px, py, x, H - 1 - y, (int)ts, t);
-                        else Art.DrawDugTile(c, px, py, x, H - 1 - y, (int)ts, t);
-                        continue;
-                    }
-                    if (b == CellBase.ToggleBlock)
-                    {
-                        Art.DrawDugTile(c, px, py, x, H - 1 - y, (int)ts, t);
-                        continue;
-                    }
-                    if (b == CellBase.Empty && !dug)
-                    {
-                        Art.DrawDugTile(c, px, py, x, H - 1 - y, (int)ts, t);
-                        continue;
-                    }
-                    Art.DrawDugTile(c, px, py, x, H - 1 - y, (int)ts, t);
-                }
-            }
+            // 1) static terrain (cave, brick walls, soil) from the cached field picture
+            EnsureTerrain();
+            int tdx = (int)Math.Round(ox), tdy = (int)Math.Round(oy);
+            c.Blit(terrain, tdx, tdy);
 
-            // 2) dirt edge shading: dark rims where dirt meets open space
-            for (int y = 0; y < H; y++)
-            {
-                for (int x = 0; x < W; x++)
-                {
-                    int i = y * W + x;
-                    CellBase b = Sim.Base[i];
-                    if ((b != CellBase.Dirt && b != CellBase.DirtItem) || Sim.Dug[i]) continue;
-                    int px = (int)(ox + x * ts), py = (int)(oy + (H - 1 - y) * ts);
-                    bool openUp = y + 1 < H && IsOpen(x, y + 1);
-                    bool openDown = y - 1 >= 0 && IsOpen(x, y - 1);
-                    bool openLeft = x - 1 >= 0 && IsOpen(x - 1, y);
-                    bool openRight = x + 1 < W && IsOpen(x + 1, y);
-                    if (openUp) c.FillRectGradient(px, py, px + ts, py + 9f, new Rgba(0.36f, 0.22f, 0.12f, 0.75f), new Rgba(0.36f, 0.22f, 0.12f, 0f));
-                    if (openDown) c.FillRectGradient(px, py + ts - 7f, px + ts, py + ts, new Rgba(0.15f, 0.08f, 0.04f, 0f), new Rgba(0.15f, 0.08f, 0.04f, 0.55f));
-                    if (openLeft) c.FillRectGradient(px, py, px + 7f, py + ts, new Rgba(0.1f, 0.07f, 0.05f, 0.45f), new Rgba(0.1f, 0.07f, 0.05f, 0f));
-                    if (openRight) c.FillRectGradient(px + ts - 7f, py, px + ts, py + ts, new Rgba(0.1f, 0.07f, 0.05f, 0f), new Rgba(0.1f, 0.07f, 0.05f, 0.3f));
-                }
-            }
-
-            // 3) walls: lighthing & outlines
-            for (int y = 0; y < H; y++)
-            {
-                for (int x = 0; x < W; x++)
-                {
-                    int i = y * W + x;
-                    if (Sim.Base[i] != CellBase.Wall) continue;
-                    int px = (int)(ox + x * ts), py = (int)(oy + (H - 1 - y) * ts);
-                    bool openUp = y + 1 < H && !IsWall(x, y + 1);
-                    bool openDown = !IsWall(x, y - 1);
-                    bool openLeft = x == 0 || !IsWall(x - 1, y);
-                    bool openRight = x == W - 1 || !IsWall(x + 1, y);
-                    if (openUp && y + 1 < H) c.FillRectGradient(px, py, px + ts, py + 10f, new Rgba(0.5f, 0.68f, 0.84f, 0.5f), new Rgba(0.5f, 0.68f, 0.84f, 0f));
-                    if (openDown) c.FillRectGradient(px, py + ts - 12f, px + ts, py + ts, new Rgba(0f, 0f, 0f, 0f), new Rgba(0f, 0f, 0f, 0.5f));
-                    if (openLeft) c.FillRect(px, py, px + 2.5f, py + ts, new Rgba(0.04f, 0.08f, 0.11f, 0.8f));
-                    if (openRight) c.FillRect(px + ts - 2.5f, py, px + ts, py + ts, new Rgba(0.04f, 0.08f, 0.11f, 0.8f));
-                }
-            }
-
-            // 4) bathroom room cells
+            // 2) bathroom room cells
             int roomMinX = int.MaxValue, roomMaxX = -1, roomMinY = int.MaxValue, roomMaxY = -1;
             for (int y = 0; y < H; y++)
                 for (int x = 0; x < W; x++)
@@ -457,7 +404,7 @@ namespace Swompi.Core
                 ArtActors.DrawRoomProps(c, roomX, roomY, roomW, roomH, t);
             }
 
-            // 5) swompi + tub in the room
+            // 3) crocodile in the tub inside the room
             if (roomMaxX >= roomMinX)
             {
                 float tubCx = roomX + roomW * 0.5f;
@@ -483,7 +430,7 @@ namespace Swompi.Core
                 Art.DrawSwompi(c, tubCx, tubCy, scale, fill01, t, joy, sadAmt, bubbles, t);
             }
 
-            // 6) fixtures: pipes/sources/switch/toggle/gate/drain
+            // 4) fixtures: pipes/sources/switch/gate/drain
             for (int y = 0; y < H; y++)
             {
                 for (int x = 0; x < W; x++)
@@ -494,7 +441,7 @@ namespace Swompi.Core
                     if (b == CellBase.WaterSource || b == CellBase.PoisonSource)
                     {
                         bool water = b == CellBase.WaterSource;
-                        bool budgetLeft = water ? Sim.WaterBudget[i] > 0.001f : Sim.PoisonBudget[i] > 0.001f;
+                        bool budgetLeft = Sim.SourceBudget(i) > 0.001f;
                         Art.DrawPipeTile(c, (int)(ox + x * ts), (int)(oy + (H - 1 - y) * ts), (int)ts, true, false, false, false, true, budgetLeft, t);
                         float pulse = 0.5f + 0.5f * MathUtil.Sin(t * 3f);
                         Rgba glowC = water ? Theme.WaterTop : Theme.PoisonTop;
@@ -523,13 +470,13 @@ namespace Swompi.Core
                     }
                     else if (b == CellBase.Drain)
                     {
-                        float flow = MathUtil.Clamp01(Sim.Water[i] + Sim.Poison[i]);
+                        float flow = MathUtil.Clamp01(Sim.TileFluid(i));
                         Art.DrawDrainTile(c, cx, cy, ts, flow, t);
                     }
                 }
             }
 
-            // 7) toggle blocks
+            // 5) toggle blocks
             for (int y = 0; y < H; y++)
             {
                 for (int x = 0; x < W; x++)
@@ -541,7 +488,7 @@ namespace Swompi.Core
                 }
             }
 
-            // 8) collectibles: items and ducks
+            // 6) collectibles: items, ducks and the bath mouth
             for (int y = 0; y < H; y++)
             {
                 for (int x = 0; x < W; x++)
@@ -551,7 +498,7 @@ namespace Swompi.Core
                     float cx = ox + (x + 0.5f) * ts, cy = oy + (H - 1 - y + 0.5f) * ts;
                     if (b == CellBase.DirtItem)
                     {
-                        if (Sim.Dug[i])
+                        if (Sim.ItemTaken[i])
                         {
                             float age = 1f;
                             Art.DrawItem(c, cx, cy, ts * 0.95f, t, age);
@@ -599,17 +546,17 @@ namespace Swompi.Core
                 }
             }
 
-            // 9) liquids: water then poison
+            // 7) liquids straight from the cellular-automaton grid
             DrawLiquids(c, ox, oy, ts, t);
 
-            // 10) click ripple
+            // 8) click ripple
             if (ClickRipple > 0.01f)
             {
                 float rr = (1f - ClickRipple) * 34f + 8f;
                 c.StrokeCircle(ClickX, ClickY, rr, 3f, new Rgba(1f, 1f, 1f, 0.55f * ClickRipple));
             }
 
-            // 11) floating texts
+            // 9) floating texts
             for (int i = 0; i < Texts.Count; i++)
             {
                 FloatText ft = Texts[i];
@@ -619,7 +566,7 @@ namespace Swompi.Core
                 TextDraw.Draw(c, Fonts.Bold, ft.Text, px, py - 16f, new Rgba(ft.Color.R, ft.Color.G, ft.Color.B, a), 0.5f, TextAlign.Center, 0.5f * a, 1.6f);
             }
 
-            // 12) field border highlights
+            // 10) field border highlights
             if (PoisonFlash > 0.01f)
             {
                 c.StrokeCircle(FieldX + FieldW * 0.5f, FieldY + FieldH * 0.5f, 1f, 1f, new Rgba(0, 0, 0, 0));
@@ -635,94 +582,222 @@ namespace Swompi.Core
             }
         }
 
-        bool IsOpen(int x, int y)
+        // ------------------------------------------------------------------
+        //  Terrain cache: cave + brick walls + soil painted once per level.
+        //  Soil is stored per cell (4x4 px) and patched where the brush digs.
+        // ------------------------------------------------------------------
+
+        void EnsureTerrain()
         {
-            if (x < 0 || y < 0 || x >= Sim.Width || y >= Sim.Height) return false;
-            int i = y * Sim.Width + x;
-            CellBase b = Sim.Base[i];
-            if (b == CellBase.Wall) return false;
-            if ((b == CellBase.Dirt || b == CellBase.DirtItem) && !Sim.Dug[i]) return false;
-            return true;
+            if (terrain != null && terrainW == Sim.Width && terrainH == Sim.Height) return;
+            terrainW = Sim.Width; terrainH = Sim.Height;
+            terrain = new Canvas(Sim.Width * Tile, Sim.Height * Tile);
+            int W = Sim.Width, H = Sim.Height;
+            float ts = Tile;
+            int cw = Sim.CellW, ch = Sim.CellH;
+
+            // 1) cave backdrop: one continuous vertical gradient with a faint grain
+            int tw = terrain.W, th = terrain.H;
+            byte[] px = terrain.Px;
+            for (int yy = 0; yy < th; yy++)
+            {
+                float g = (float)yy / th;
+                float r0 = Theme.Cave1.R + (Theme.Cave2.R - Theme.Cave1.R) * g;
+                float g0 = Theme.Cave1.G + (Theme.Cave2.G - Theme.Cave1.G) * g;
+                float b0 = Theme.Cave1.B + (Theme.Cave2.B - Theme.Cave1.B) * g;
+                int row = yy * tw;
+                for (int xx = 0; xx < tw; xx++)
+                {
+                    float n = (Noise.Hash(xx >> 1, yy >> 1, 131) - 0.5f) * 0.02f;
+                    int o = (row + xx) * 4;
+                    px[o] = ToB(r0 + n); px[o + 1] = ToB(g0 + n); px[o + 2] = ToB(b0 + n); px[o + 3] = 255;
+                }
+            }
+
+            // 2) brick walls
+            for (int y = 0; y < H; y++)
+            {
+                for (int x = 0; x < W; x++)
+                {
+                    if (Sim.Base[y * W + x] != CellBase.Wall) continue;
+                    Art.DrawWallTile(terrain, x * (int)ts, (H - 1 - y) * (int)ts, x, H - 1 - y, (int)ts);
+                }
+            }
+            // 3) wall lighting & outlines where a wall meets open space
+            for (int y = 0; y < H; y++)
+            {
+                for (int x = 0; x < W; x++)
+                {
+                    if (Sim.Base[y * W + x] != CellBase.Wall) continue;
+                    int wpx = x * (int)ts, wpy = (H - 1 - y) * (int)ts;
+                    bool openUp = y + 1 < H && !IsWallTile(x, y + 1);
+                    bool openDown = y - 1 < 0 || !IsWallTile(x, y - 1);
+                    bool openLeft = x == 0 || !IsWallTile(x - 1, y);
+                    bool openRight = x == W - 1 || !IsWallTile(x + 1, y);
+                    if (openUp && y + 1 < H) terrain.FillRectGradient(wpx, wpy, wpx + ts, wpy + 10f, new Rgba(0.5f, 0.68f, 0.84f, 0.5f), new Rgba(0.5f, 0.68f, 0.84f, 0f));
+                    if (openDown && y > 0) terrain.FillRectGradient(wpx, wpy + ts - 12f, wpx + ts, wpy + ts, new Rgba(0f, 0f, 0f, 0f), new Rgba(0f, 0f, 0f, 0.5f));
+                    if (openLeft) terrain.FillRect(wpx, wpy, wpx + 2.5f, wpy + ts, new Rgba(0.04f, 0.08f, 0.11f, 0.8f));
+                    if (openRight) terrain.FillRect(wpx + ts - 2.5f, wpy, wpx + ts, wpy + ts, new Rgba(0.04f, 0.08f, 0.11f, 0.8f));
+                }
+            }
+
+            // 4) soil cells (Mat == Dirt) painted one by one
+            for (int cy = 0; cy < ch; cy++)
+            {
+                for (int cx = 0; cx < cw; cx++)
+                {
+                    if (Sim.Mat[cy * cw + cx] == (byte)MatId.Dirt) PaintSoilCell(cx, cy);
+                }
+            }
         }
 
-        bool IsWall(int x, int y)
+        bool IsWallTile(int x, int y)
         {
             if (x < 0 || y < 0 || x >= Sim.Width || y >= Sim.Height) return true;
             return Sim.Base[y * Sim.Width + x] == CellBase.Wall;
         }
 
-        void DrawLiquids(Canvas c, float ox, float oy, float ts, float t)
+        /// <summary>Repaints one cell of the terrain picture: soil grain or the cave background.</summary>
+        void PaintSoilCell(int cx, int cy)
         {
-            int W = Sim.Width, H = Sim.Height;
-            // pass 1: translucent body
-            for (int y = 0; y < H; y++)
+            if (terrain == null) return;
+            int n = Simulation.CellsPerTile;
+            int tx = cx / n, ty = cy / n;
+            CellBase tile = Sim.Base[ty * Sim.Width + tx];
+            if (tile == CellBase.Wall) return;                       // brick walls stay untouched
+            int cw = Sim.CellW, ch = Sim.CellH;
+            int cp = Simulation.CellPx;
+            byte[] px = terrain.Px;
+            int tw = terrain.W, th = terrain.H;
+            int x0 = cx * cp, y0 = th - (cy + 1) * cp;
+            byte[] m = Sim.Mat;
+            bool soil = m[cy * cw + cx] == (byte)MatId.Dirt;
+            bool up = cy + 1 < ch && m[(cy + 1) * cw + cx] == (byte)MatId.Dirt;
+            bool down = cy > 0 && m[(cy - 1) * cw + cx] == (byte)MatId.Dirt;
+            bool left = cx > 0 && m[cy * cw + cx - 1] == (byte)MatId.Dirt;
+            bool right = cx + 1 < cw && m[cy * cw + cx + 1] == (byte)MatId.Dirt;
+            // deeper soil is a bit darker, the topsoil lighter
+            float depth = (float)cy / ch;
+            float ton = 0.55f + 0.35f * (1f - depth);
+            float cellNoise = Noise.Hash(cx, cy, 223);
+            for (int py = 0; py < cp; py++)
             {
-                for (int x = 0; x < W; x++)
+                int yy = y0 + py;
+                if (yy < 0 || yy >= th) continue;
+                float fy = (float)py / cp;
+                int row = yy * tw;
+                for (int pxi = 0; pxi < cp; pxi++)
                 {
-                    int i = y * W + x;
-                    float w = Sim.Water[i];
-                    float p = Sim.Poison[i];
-                    if (w < 0.02f && p < 0.02f) continue;
-                    CellBase b = Sim.Base[i];
-                    if (b == CellBase.Bath || b == CellBase.Drain) continue;
-                    float px = ox + x * ts, py = oy + (H - 1 - y) * ts;
-                    float total = MathUtil.Min(w + p, 2f);
-                    float fill = MathUtil.Clamp(total * 0.5f, 0f, 1f);
-                    // connected to open air above?
-                    bool surface = y + 1 >= H || (Sim.Water[i + W] < 0.05f && Sim.Poison[i + W] < 0.05f);
-                    float topY = py + ts * (1f - MathUtil.Clamp(total, 0f, 1.15f) * 0.86f - 0.06f);
-                    int rx0 = (int)(px + 1f), rx1 = (int)(px + ts - 1f);
-                    int ry0 = (int)topY, ry1 = (int)(py + ts);
-                    if (ry1 <= ry0) continue;
-                    float wob = surface ? MathUtil.Sin(t * 3.4f + x * 0.9f + y * 0.4f) * 1.6f : 0f;
-                    if (p >= w)
+                    int xx = x0 + pxi;
+                    if (xx < 0 || xx >= tw) continue;
+                    int o = (row + xx) * 4;
+                    if (!soil)
                     {
-                        float k = MathUtil.Clamp01(p);
-                        Rgba top = Rgba.Lerp(Theme.PoisonTop, new Rgba(Theme.PoisonTop.R, Theme.PoisonTop.G, Theme.PoisonTop.B, 0.7f), 0.35f);
-                        Rgba bot = Theme.PoisonBottom;
-                        c.FastRectGradient(rx0, (int)(ry0 + wob), rx1, ry1, new Rgba(top.R, top.G, top.B, 0.82f), new Rgba(bot.R, bot.G, bot.B, 0.9f));
+                        // cave background: same gradient as the backdrop + faint grain
+                        float g = (float)yy / th;
+                        float nz = (Noise.Hash(xx >> 1, yy >> 1, 131) - 0.5f) * 0.02f;
+                        px[o] = ToB(Theme.Cave1.R + (Theme.Cave2.R - Theme.Cave1.R) * g + nz);
+                        px[o + 1] = ToB(Theme.Cave1.G + (Theme.Cave2.G - Theme.Cave1.G) * g + nz);
+                        px[o + 2] = ToB(Theme.Cave1.B + (Theme.Cave2.B - Theme.Cave1.B) * g + nz);
+                        px[o + 3] = 255;
+                        continue;
                     }
-                    else
-                    {
-                        Rgba top = Theme.WaterTop;
-                        Rgba bot = Theme.WaterBottom;
-                        c.FastRectGradient(rx0, (int)(ry0 + wob), rx1, ry1, new Rgba(top.R, top.G, top.B, 0.78f), new Rgba(bot.R, bot.G, bot.B, 0.9f));
-                    }
+                    float grain = Noise.Hash(cx * 4 + pxi, cy * 4 + py, 211) * 0.16f + cellNoise * 0.22f;
+                    float k = ton * 0.78f + grain;
+                    float rr = Theme.DirtDark.R + (Theme.DirtLight.R - Theme.DirtDark.R) * k;
+                    float rg = Theme.DirtDark.G + (Theme.DirtLight.G - Theme.DirtDark.G) * k;
+                    float rb = Theme.DirtDark.B + (Theme.DirtLight.B - Theme.DirtDark.B) * k;
+                    float fx = (float)pxi / cp;
+                    // shaded / lit rims where the soil is exposed
+                    if (!up) { float e = 1f - fy; e *= e; rr += 0.18f * e; rg += 0.14f * e; rb += 0.08f * e; }
+                    if (!down) { float e = fy; e *= e; rr *= 1f - 0.45f * e; rg *= 1f - 0.45f * e; rb *= 1f - 0.45f * e; }
+                    if (!left) { float e = 1f - fx; e *= e; rr *= 1f - 0.32f * e; rg *= 1f - 0.32f * e; rb *= 1f - 0.32f * e; }
+                    if (!right) { float e = fx; e *= e; rr *= 1f - 0.32f * e; rg *= 1f - 0.32f * e; rb *= 1f - 0.32f * e; }
+                    px[o] = ToB(rr); px[o + 1] = ToB(rg); px[o + 2] = ToB(rb); px[o + 3] = 255;
                 }
             }
-            // pass 2: highlights, surface lines and bubbles
-            for (int y = 0; y < H; y++)
+        }
+
+        static byte ToB(float v)
+        {
+            if (v <= 0f) return 0;
+            if (v >= 1f) return 255;
+            return (byte)(v * 255f + 0.5f);
+        }
+
+        /// <summary>Repaints a whole tile patch of the terrain picture (after that tile was dug out).</summary>
+        void EraseTerrainTile(int tx, int ty)
+        {
+            if (terrain == null) return;
+            int n = Simulation.CellsPerTile;
+            int cx0 = tx * n, cy0 = ty * n;
+            for (int cy = cy0 - 1; cy <= cy0 + n; cy++)
             {
-                for (int x = 0; x < W; x++)
+                if (cy < 0 || cy >= Sim.CellH) continue;
+                for (int cx = cx0 - 1; cx <= cx0 + n; cx++)
                 {
-                    int i = y * W + x;
-                    float w = Sim.Water[i];
-                    float p = Sim.Poison[i];
-                    if (w < 0.05f && p < 0.05f) continue;
-                    CellBase b = Sim.Base[i];
-                    if (b == CellBase.Bath || b == CellBase.Drain) continue;
-                    float px = ox + x * ts, py = oy + (H - 1 - y) * ts;
-                    float total = MathUtil.Min(w + p, 2f);
-                    float mass = MathUtil.Clamp(total * 0.5f, 0f, 1f);
-                    bool surface = y + 1 >= H || (Sim.Water[i + W] < 0.05f && Sim.Poison[i + W] < 0.05f);
-                    float topY = py + ts * (1f - MathUtil.Clamp(total, 0f, 1.15f) * 0.86f - 0.06f);
-                    bool poison = p >= w;
-                    if (mass > 0.35f)
+                    if (cx < 0 || cx >= Sim.CellW) continue;
+                    PaintSoilCell(cx, cy);
+                }
+            }
+        }
+
+        // ------------------------------------------------------------------
+        //  Liquids: drawn straight from the cellular-automaton grid
+        // ------------------------------------------------------------------
+
+        void DrawLiquids(Canvas c, float ox, float oy, float ts, float t)
+        {
+            int cw = Sim.CellW, ch = Sim.CellH;
+            int cp = Simulation.CellPx;
+            int ix = (int)Math.Round(ox), iy = (int)Math.Round(oy);
+            byte[] m = Sim.Mat;
+            byte[] dst = c.Px;
+            int W = c.W, H = c.H;
+            int shimmer = (int)(t * 5f);
+            for (int cy = 0; cy < ch; cy++)
+            {
+                int row = cy * cw;
+                int yTop = iy + (ch - 1 - cy) * cp;
+                if (yTop < 0 || yTop + cp > H) continue;
+                for (int cx = 0; cx < cw; cx++)
+                {
+                    byte v = m[row + cx];
+                    if (v != (byte)MatId.Water && v != (byte)MatId.Poison) continue;
+                    int x0 = ix + cx * cp;
+                    if (x0 < 0 || x0 + cp > W) continue;
+                    bool poison = v == (byte)MatId.Poison;
+                    bool open = cy + 1 >= ch || m[row + cw + cx] == 0;
+                    float n = Noise.Hash(cx + shimmer, cy, poison ? 311 : 307);
+                    float lift = open ? 0.32f : 0.04f + 0.10f * n;
+                    Rgba top = poison ? Theme.PoisonTop : Theme.WaterTop;
+                    Rgba bot = poison ? Theme.PoisonBottom : Theme.WaterBottom;
+                    float rr = bot.R + (top.R - bot.R) * lift;
+                    float rg = bot.G + (top.G - bot.G) * lift;
+                    float rb = bot.B + (top.B - bot.B) * lift;
+                    byte br = ToB(rr), bg = ToB(rg), bb = ToB(rb);
+                    for (int py = 0; py < cp; py++)
                     {
-                        float cx = px + ts * 0.5f + MathUtil.Sin(t * 2f + x + y) * 3f;
-                        float cy = topY + (py + ts - topY) * 0.55f;
-                        float br = (2.2f + Noise.Hash(x, y + (Sim.Steps / 30), 41) * 3f) * mass;
-                        c.StrokeCircle(cx, cy, br, 1.4f, poison ? Theme.PoisonBubble : new Rgba(1f, 1f, 1f, 0.45f));
-                    }
-                    if (surface)
-                    {
-                        float wob = MathUtil.Sin(t * 3.4f + x * 0.9f + y * 0.4f) * 1.6f;
-                        Rgba hi = poison ? new Rgba(1f, 0.85f, 1f, 0.8f) : Theme.WaterGlow;
-                        c.FillRect(px + 3f, topY + wob, px + ts - 3f, topY + wob + 3.2f, hi);
-                        if (mass > 0.5f && ((x * 7 + y * 3) & 3) == 0)
+                        int yy = yTop + py;
+                        int o = (yy * W + x0) * 4;
+                        byte r = br, g = bg, b2 = bb;
+                        if (open && py == 0)
                         {
-                            float gx = px + ts * (0.25f + 0.5f * Noise.Hash(x, y, 53));
-                            c.FillRect(gx, topY + wob + 6f, gx + ts * 0.18f, topY + wob + 8.2f, new Rgba(1f, 1f, 1f, 0.35f));
+                            // bright surface line
+                            r = ToB(MathUtil.Min(1f, rr + 0.3f)); g = ToB(MathUtil.Min(1f, rg + 0.3f)); b2 = ToB(MathUtil.Min(1f, rb + 0.3f));
+                        }
+                        else if (py == cp - 1)
+                        {
+                            r = ToB(MathUtil.Max(0f, rr - 0.07f)); g = ToB(MathUtil.Max(0f, rg - 0.07f)); b2 = ToB(MathUtil.Max(0f, rb - 0.07f));
+                        }
+                        else if (py == 0)
+                        {
+                            r = ToB(MathUtil.Min(1f, rr + 0.06f)); g = ToB(MathUtil.Min(1f, rg + 0.06f)); b2 = ToB(MathUtil.Min(1f, rb + 0.06f));
+                        }
+                        for (int pxi = 0; pxi < cp; pxi++)
+                        {
+                            dst[o] = r; dst[o + 1] = g; dst[o + 2] = b2; dst[o + 3] = 255;
+                            o += 4;
                         }
                     }
                 }
