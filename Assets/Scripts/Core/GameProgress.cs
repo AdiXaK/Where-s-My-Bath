@@ -25,7 +25,9 @@ namespace Swompi.Core
     public sealed class GameProgress
     {
         readonly ISaveBackend backend;
-        public const int LevelCount = 1;
+
+        /// <summary>Number of levels in the loaded pack (Levels.Count).</summary>
+        public int LevelCount { get { return Levels.Count; } }
 
         public GameProgress(ISaveBackend backend)
         {
