@@ -5,7 +5,7 @@ using System.Collections.Generic;
 
 namespace Swompi.Core
 {
-    public enum Screen { Splash = 0, Menu = 1, LevelSelect = 2, Playing = 3, HowTo = 4 }
+    public enum Screen { Splash = 0, Menu = 1, LevelSelect = 2, Playing = 3, HowTo = 4, Editor = 5 }
 
     public enum SfxAction { None = 0, Play, Stop }
 
@@ -62,6 +62,10 @@ namespace Swompi.Core
         public Simulation Sim;
         public LevelView View;
         public int CurrentLevel;
+        // level builder (Screen.Editor) and a scratch level being test-played from it
+        public Editor Editor;
+        LevelDef testDef;
+        public bool InTest { get { return testDef != null; } }
         float hintT;
         float pausedT;
         bool paused;
@@ -180,6 +184,46 @@ namespace Swompi.Core
             StartFade(delegate { Goto(Screen.HowTo); });
         }
 
+        /// <summary>Opens the in-engine level builder (also available from the main menu).</summary>
+        public void OpenEditor()
+        {
+            if (Editor == null)
+            {
+                Editor = new Editor();
+                Editor.OnExit = delegate { PlaySfx(SfxId.Click); GoToMenu(); };
+                Editor.OnTest = delegate(LevelDef def) { StartTestLevel(def); };
+            }
+            Editor.Open();
+            StartFade(delegate { Goto(Screen.Editor); });
+        }
+
+        /// <summary>Plays a level straight from the editor without touching progress/unlocks.</summary>
+        void StartTestLevel(LevelDef def)
+        {
+            testDef = def;
+            Sim = new Simulation(def);
+            View.Reset(Sim, def);
+            hintT = 0f;
+            paused = false;
+            ShowPauseMenu = false;
+            Popup = ResultPopup.None;
+            popupT = 0f;
+            winDelay = 0f;
+            winRecorded = false;
+            wasDraggingDig = false;
+            PlaySfx(SfxId.Click);
+            Goto(Screen.Playing);
+        }
+
+        void StopTest()
+        {
+            testDef = null;
+            Sim = null;
+            PlaySfx(SfxId.Click);
+            Goto(Screen.Editor);
+            if (Editor != null) Editor.Open();
+        }
+
         public void StartLevel(int index, bool restart = false)
         {
             if (!restart && !Progress.IsUnlocked(index)) return;
@@ -222,7 +266,18 @@ namespace Swompi.Core
         public void OnBackButton()
         {
             if (fadeDir != 0) return;
-            if (Screen == Screen.Playing)
+            if (Screen == Screen.Editor)
+            {
+                PlaySfx(SfxId.Click);
+                if (Editor != null && Editor.OnExit != null) Editor.OnExit(); else GoToMenu();
+            }
+            else if (Screen == Screen.Playing && testDef != null)
+            {
+                if (ShowPauseMenu) { ShowPauseMenu = false; paused = false; PlaySfx(SfxId.Click); }
+                else if (Popup == ResultPopup.None) { paused = true; ShowPauseMenu = true; pausedT = 0f; PlaySfx(SfxId.Click); }
+                else StopTest();
+            }
+            else if (Screen == Screen.Playing)
             {
                 if (ShowPauseMenu) { ShowPauseMenu = false; paused = false; PlaySfx(SfxId.Click); }
                 else if (Popup == ResultPopup.Win) { }
@@ -281,6 +336,7 @@ namespace Swompi.Core
             hoverId = 0;
             lastPressed = press;
 
+            if (input.HasPointer) { mouseX = input.MouseX; mouseY = input.MouseY; }
             switch (Screen)
             {
                 case Screen.Splash:
@@ -297,6 +353,9 @@ namespace Swompi.Core
                     break;
                 case Screen.Playing:
                     UpdatePlaying(dt, input, press, held, release, wasPrevHeld);
+                    break;
+                case Screen.Editor:
+                    if (Editor != null) Editor.Update(dt, input, press, held, release);
                     break;
             }
 
@@ -344,8 +403,9 @@ namespace Swompi.Core
             AddButton(1, 0, cx - 190f, 402f, 380f, 92f, ButtonStyle.Green, "ИГРАТЬ", IconId.Play, true, 0.86f);
             AddButton(2, 0, cx - 290f, 512f, 220f, 68f, ButtonStyle.Blue, "Уровни", IconId.MenuList, true, 0.58f);
             AddButton(3, 0, cx + 70f, 512f, 220f, 68f, ButtonStyle.Yellow, "Как играть", IconId.Droplet, true, 0.54f);
-            // sound toggle top right
+            // sound toggle top right, level builder top left
             AddButton(4, 0, VW - 132f, 30f, 96f, 60f, ButtonStyle.Dark, "", soundOn ? IconId.SoundOn : IconId.SoundOff, true, 0.5f);
+            AddButton(5, 0, 36f, 30f, 236f, 60f, ButtonStyle.Dark, "Конструктор", IconId.Gear, true, 0.46f);
 
             int clicked = HitTestButtons(input, press, held);
             if (clicked == 1)
@@ -361,6 +421,7 @@ namespace Swompi.Core
                 Progress.SoundOn = soundOn;
                 PlaySfx(SfxId.Click);
             }
+            else if (clicked == 5) OpenEditor();
             else if (input.ConfirmPressed && fadeDir == 0)
             {
                 // PC keyboard shortcut: Enter / Space starts the game
@@ -448,6 +509,7 @@ namespace Swompi.Core
         void RestartCurrent()
         {
             PlaySfx(SfxId.Click);
+            if (testDef != null) { StartTestLevel(testDef); return; }
             StartLevel(CurrentLevel, true);
         }
 
@@ -467,7 +529,7 @@ namespace Swompi.Core
                 int clicked = HitTestButtons(input, press, held);
                 if (clicked == 201) { ShowPauseMenu = false; paused = false; PlaySfx(SfxId.Click); }
                 else if (clicked == 202) { ShowPauseMenu = false; paused = false; RestartCurrent(); }
-                else if (clicked == 203) { ShowPauseMenu = false; paused = false; PlaySfx(SfxId.Click); GoToMenu(); }
+                else if (clicked == 203) { ShowPauseMenu = false; paused = false; if (testDef != null) StopTest(); else { PlaySfx(SfxId.Click); GoToMenu(); } }
                 else if (clicked == 204) { soundOn = !soundOn; Progress.SoundOn = soundOn; PlaySfx(SfxId.Click); }
                 // consume simulation pause but still animate view slowly
                 View.Update(dt * 0.25f, false, NullSfx);
@@ -486,12 +548,16 @@ namespace Swompi.Core
                     if (input.ConfirmPressed && fadeDir == 0 && popupT > 0.7f) clicked = 301;
                     if (clicked == 301 && popupT > 0.7f)
                     {
-                        int next = CurrentLevel + 1;
-                        if (next < Levels.Count) { PlaySfx(SfxId.Click); StartLevel(next); }
-                        else { PlaySfx(SfxId.Click); OpenLevelSelect(); }
+                        if (testDef != null) { StopTest(); }
+                        else
+                        {
+                            int next = CurrentLevel + 1;
+                            if (next < Levels.Count) { PlaySfx(SfxId.Click); StartLevel(next); }
+                            else { PlaySfx(SfxId.Click); OpenLevelSelect(); }
+                        }
                     }
                     else if (clicked == 302 && popupT > 0.4f) { ShowPauseMenu = false; Popup = ResultPopup.None; RestartCurrent(); }
-                    else if (clicked == 303 && popupT > 0.4f) { PlaySfx(SfxId.Click); OpenLevelSelect(); }
+                    else if (clicked == 303 && popupT > 0.4f) { if (testDef != null) StopTest(); else { PlaySfx(SfxId.Click); OpenLevelSelect(); } }
                 }
                 else
                 {
@@ -566,7 +632,7 @@ namespace Swompi.Core
                 if (!winRecorded && winDelay > 0.25f)
                 {
                     winRecorded = true;
-                    Progress.Complete(CurrentLevel, Sim.GetStars(), Sim.Time);
+                    if (testDef == null) Progress.Complete(CurrentLevel, Sim.GetStars(), Sim.Time);
                 }
                 if (winDelay > 1.25f)
                 {
@@ -622,7 +688,7 @@ namespace Swompi.Core
             float y = 300f;
             AddButton(201, 0, cx - 180f, y, 360f, 76f, ButtonStyle.Green, "Продолжить", IconId.Play, true, 0.62f);
             AddButton(202, 0, cx - 180f, y + 92f, 360f, 72f, ButtonStyle.Yellow, "Заново", IconId.Restart, true, 0.58f);
-            AddButton(203, 0, cx - 180f, y + 180f, 360f, 72f, ButtonStyle.Blue, "В меню", IconId.Back, true, 0.58f);
+            AddButton(203, 0, cx - 180f, y + 180f, 360f, 72f, ButtonStyle.Blue, testDef != null ? "В редактор" : "В меню", IconId.Back, true, 0.58f);
             AddButton(204, 0, cx - 180f, y + 268f, 360f, 66f, ButtonStyle.Dark, soundOn ? "Звук: вкл" : "Звук: выкл", soundOn ? IconId.SoundOn : IconId.SoundOff, true, 0.5f);
         }
 
@@ -679,6 +745,9 @@ namespace Swompi.Core
                 case Screen.LevelSelect: RenderLevelSelect(c); break;
                 case Screen.HowTo: RenderHowTo(c); break;
                 case Screen.Playing: RenderPlaying(c); break;
+                case Screen.Editor:
+                    if (Editor != null) { Editor.SetPointerView(mouseX, mouseY); Editor.Render(c); }
+                    break;
             }
 
             if (fade > 0.001f)
@@ -1071,7 +1140,7 @@ namespace Swompi.Core
                 float sc = 0.94f + 0.06f * MathUtil.Smooth(pausedT / 0.18f);
                 Ui.DrawPanel(c, VW * 0.5f, 392f, 240f * sc, 240f * sc, 30f);
                 TextDraw.Draw(c, Fonts.Title, "Пауза", VW * 0.5f, 192f, Theme.TextDark, 0.66f, TextAlign.Center);
-                TextDraw.Draw(c, Fonts.Text, Levels.Get(CurrentLevel).Name, VW * 0.5f, 256f, Theme.TextSoft, 0.52f, TextAlign.Center);
+                TextDraw.Draw(c, Fonts.Text, Def().Name, VW * 0.5f, 256f, Theme.TextSoft, 0.52f, TextAlign.Center);
                 for (int i = 0; i < buttons.Count; i++)
                 {
                     UiButton b = buttons[i];
@@ -1129,7 +1198,7 @@ namespace Swompi.Core
             TextDraw.DrawWrapped(c, Fonts.Bold, Def().Hint, x0 + 10f, y0 + 44f, x1 - x0 - 20f, new Rgba(1f, 1f, 1f, a), 0.60f, TextAlign.Center, 1.18f, 0.4f * a);
         }
 
-        LevelDef Def() { return Levels.Get(CurrentLevel); }
+        LevelDef Def() { return testDef ?? Levels.Get(CurrentLevel); }
 
         void RenderWinPopup(Canvas c, float t)
         {

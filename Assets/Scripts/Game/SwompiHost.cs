@@ -78,11 +78,51 @@ namespace Swompi.Game
             if (fontAsset != null) Fonts.LoadFromBlob(fontAsset.bytes);
             else Debug.LogWarning("SwompiHost: Resources/Fonts/fonts.bytes not found - text will not render.");
 
-            // Level pack: Assets/Resources/Levels.txt (one block per level, see LevelData.cs).
+            // Level pack: Assets/Resources/Levels.txt (one block per level, see Levels.cs).
+            // A level pack saved from the in-engine builder wins over the bundled one, so
+            // edits made in a build survive restarts.
             Levels.PackProvider = delegate
             {
+                try
+                {
+                    string over = System.IO.Path.Combine(Application.persistentDataPath, "Levels.txt");
+                    if (System.IO.File.Exists(over))
+                    {
+                        string t = System.IO.File.ReadAllText(over);
+                        if (!string.IsNullOrEmpty(t) && t.IndexOf("[level_") >= 0) return t;
+                    }
+                }
+                catch (System.Exception) { }
                 var lv = Resources.Load<TextAsset>("Levels");
                 return lv != null ? lv.text : null;
+            };
+            // In-engine level builder: "Сохранить" writes the pack back to Assets/Resources/Levels.txt
+            // when running inside the Unity Editor, otherwise to persistentDataPath/Levels.txt.
+            Editor.SavePack = delegate(string text)
+            {
+                try
+                {
+#if UNITY_EDITOR
+                    string resPath = System.IO.Path.Combine(Application.dataPath, "Resources", "Levels.txt");
+                    System.IO.File.WriteAllText(resPath, text, new System.Text.UTF8Encoding(false));
+                    UnityEditor.AssetDatabase.Refresh();
+                    // Drop the copy saved from a build so the project file is the single source of truth.
+                    string stale = System.IO.Path.Combine(Application.persistentDataPath, "Levels.txt");
+                    if (System.IO.File.Exists(stale)) System.IO.File.Delete(stale);
+                    Levels.Reload();
+                    return true;
+#else
+                    string path = System.IO.Path.Combine(Application.persistentDataPath, "Levels.txt");
+                    System.IO.File.WriteAllText(path, text, new System.Text.UTF8Encoding(false));
+                    Levels.Reload();
+                    return true;
+#endif
+                }
+                catch (System.Exception e)
+                {
+                    Debug.LogWarning("Editor save failed: " + e.Message);
+                    return false;
+                }
             };
             Levels.Reload();
             if (Levels.Count == 0) Debug.LogWarning("SwompiHost: Resources/Levels.txt not found or empty.");

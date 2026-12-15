@@ -240,8 +240,17 @@ namespace Swompi.Core
         /// <summary>Drops the cached pack (tests / hot reload).</summary>
         public static void Reload() { cache = null; }
 
+        static string overrideText;
+
+        /// <summary>Installs a pack text edited at runtime (the in-engine level builder).</summary>
+        public static void SetOverride(string text) { overrideText = text; cache = null; }
+
+        /// <summary>The raw pack text the game is currently using (for the editor).</summary>
+        public static string CurrentText() { return LoadText(); }
+
         static string LoadText()
         {
+            if (!string.IsNullOrEmpty(overrideText)) return overrideText;
             try
             {
                 if (PackProvider != null)
