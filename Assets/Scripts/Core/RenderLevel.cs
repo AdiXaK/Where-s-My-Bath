@@ -359,34 +359,134 @@ namespace Swompi.Core
 
                     if (m == (byte)MatId.Water || m == (byte)MatId.Poison)
                     {
+                        // ---- pretty liquid ------------------------------------------------
+                        // One continuous body for the whole pool: bright aqua at the top,
+                        // deeper blue towards the basin floor.  The free surface is a row
+                        // of soft domes (each top cell bulges up in the middle and dips at
+                        // its sides) with a white-hot rim.  Inside deep still water there
+                        // are pale "ice blocks" with lit top-left bevels and bright seams,
+                        // like the glassy cistern of the original.  Caustic ribbons drift
+                        // slowly and sparse glints twinkle.  Position-based, so pools of
+                        // any shape look continuous (no visible cell grid).
                         bool poison = m == (byte)MatId.Poison;
-                        bool open = cy + 1 >= H || mat[row + W + cx] == (byte)MatId.Air;
-                        bool under = cy > 0 && mat[row - W + cx] == m;
-                        float n = Noise.Hash(cx + shimmer, cy, poison ? 311 : 307);
-                        float lift = open ? 0.34f : 0.05f + 0.04f * n;
-                        Rgba top = poison ? Theme.PoisonTop : Theme.WaterTop;
-                        Rgba bot = poison ? Theme.PoisonBottom : Theme.WaterBottom;
-                        float rr = bot.R + (top.R - bot.R) * lift;
-                        float rg = bot.G + (top.G - bot.G) * lift;
-                        float rb = bot.B + (top.B - bot.B) * lift;
-                        byte br = ToB(rr), bg = ToB(rg), bb = ToB(rb);
+                        bool surf = cy + 1 >= H || mat[row + W + cx] != m;   // top of a liquid column
+                        int depth = 0;
+                        for (int k = 1; k <= 40 && cy + k < H; k++)
+                        {
+                            if (mat[row + k * W + cx] != m) break;
+                            depth = k;
+                        }
+                        bool wetBottom = !(cy > 0 && cy - 1 < H && mat[row - W + cx] == m) || cy == 0;
+                        float fx = (float)(x0 - FieldX), fyBase = (float)(yTop - FieldY);
                         for (int py = 0; py < cp; py++)
                         {
                             int yy = yTop + py;
                             if (yy < 0 || yy >= CH) continue;
-                            byte r = br, g = bg, b2 = bb;
-                            if (open && py == 0)
-                            {
-                                r = ToB(MathUtil.Min(1f, rr + 0.3f)); g = ToB(MathUtil.Min(1f, rg + 0.3f)); b2 = ToB(MathUtil.Min(1f, rb + 0.3f));
-                            }
-                            else if (py == cp - 1 && !under)
-                            {
-                                r = ToB(MathUtil.Max(0f, rr - 0.025f)); g = ToB(MathUtil.Max(0f, rg - 0.025f)); b2 = ToB(MathUtil.Max(0f, rb - 0.025f));
-                            }
+                            float fy = fyBase + py;
                             int o = (yy * CW + x0) * 4;
                             for (int pxi = 0; pxi < cp; pxi++)
                             {
-                                dst[o] = r; dst[o + 1] = g; dst[o + 2] = b2; dst[o + 3] = 255;
+                                int xx = x0 + pxi;
+                                if (xx < 0 || xx >= CW) { o += 4; continue; }
+                                float px = fx + pxi;
+                                float red, grn, blu;
+                                if (poison)
+                                {
+                                    float dpt = MathUtil.Clamp01((depth + 0.5f) / 7.0f);
+                                    red = 0.80f + (0.40f - 0.80f) * dpt;
+                                    grn = 0.42f + (0.10f - 0.42f) * dpt;
+                                    blu = 1.00f + (0.72f - 1.00f) * dpt;
+                                    float bub = Noise.Value(px * 0.16f + AnimTime * 0.5f, fy * 0.16f - AnimTime * 0.8f, 811);
+                                    if (bub > 0.88f)
+                                    {
+                                        float ba = MathUtil.Clamp01((bub - 0.88f) / 0.06f) * 0.65f;
+                                        red += (0.98f - red) * ba; grn += (0.86f - grn) * ba; blu += (1f - blu) * ba;
+                                    }
+                                    if (surf)
+                                    {
+                                        float topBand = MathUtil.Clamp01(1f - (py + 0.3f) / 1.8f);
+                                        red += (0.94f - red) * topBand * 0.55f;
+                                        grn += (0.68f - grn) * topBand * 0.55f;
+                                        blu += (1.00f - blu) * topBand * 0.55f;
+                                    }
+                                    if (wetBottom && py >= cp - 1) { red *= 0.74f; grn *= 0.74f; blu *= 0.84f; }
+                                }
+                                else if (surf)
+                                {
+                                    // top cell of a liquid column: scalloped crest
+                                    float u = (pxi + 0.5f) / cp;                    // 0..1 inside the cell
+                                    float dome = MathUtil.Sin(u * MathUtil.Pi);     // 1 centre, 0 edges
+                                    float edgeU = Math.Abs(u - 0.5f) * 2f;          // 0 centre, 1 edge
+                                    float wobble = MathUtil.Sin(px * 0.11f + AnimTime * 2.3f) * 0.35f
+                                                 + MathUtil.Sin(px * 0.27f - AnimTime * 1.6f) * 0.18f;
+                                    float dip = (1f - dome) * 2.8f + wobble;
+                                    float topY = fyBase + Math.Max(0f, dip);        // where water starts
+                                    float dy = fy - topY;
+                                    if (dy < 0f) { o += 4; continue; }              // above crest: background
+                                    float h01 = MathUtil.Clamp01(dy / 2.4f);
+                                    red = 0.30f + 0.12f * h01; grn = 0.93f + 0.02f * h01; blu = 1.00f;
+                                    float rimW = 1.5f + 1.5f * dome;
+                                    float rim = MathUtil.Clamp01(1f - dy / rimW);
+                                    red += (0.97f - red) * rim; grn += (1.00f - grn) * rim; blu += (1.00f - blu) * rim;
+                                    float lip = MathUtil.Clamp01(1f - Math.Abs(dy - rimW - 1.1f) / 1.9f) * 0.32f;
+                                    red -= 0.11f * lip; grn -= 0.02f * lip; blu -= 0.01f * lip;
+                                    float hinge = MathUtil.Clamp01((edgeU - 0.78f) / 0.22f);
+                                    red -= 0.14f * hinge * h01; grn -= 0.06f * hinge * h01; blu -= 0.03f * hinge * h01;
+                                }
+                                else
+                                {
+                                    // body of the pool
+                                    float dpt = MathUtil.Clamp01((depth + (py + 0.5f) / cp) / 6.5f);
+                                    red = 0.30f + (0.045f - 0.30f) * dpt;
+                                    grn = 0.92f + (0.72f - 0.92f) * dpt;
+                                    blu = 1.00f + (0.89f - 1.00f) * dpt;
+                                    // caustic ribbons: two drifting soft noise layers
+                                    float ca = Noise.Value(px * 0.034f + AnimTime * 0.33f, fy * 0.060f - AnimTime * 0.20f, 741);
+                                    float cb = Noise.Value(px * 0.017f - AnimTime * 0.16f + 7.3f, fy * 0.030f + AnimTime * 0.10f, 743);
+                                    float caust = ca * 0.55f + cb * 0.45f;
+                                    float ck = (caust - 0.50f) * 0.38f * (1f - dpt * 0.45f);
+                                    red += ck * 0.55f; grn += ck * 0.60f; blu += ck * 0.45f;
+                                    // pale glassy "ice blocks" in deep still water
+                                    if (depth >= 2)
+                                    {
+                                        const float BH = 2.9f;                  // block height in cells
+                                        const float BW = 8.0f;                  // block width in cells
+                                        float rowF = (depth + (py + 0.5f) / cp) / BH;
+                                        float rowId = (float)Math.Floor(rowF);
+                                        float lx = px / (cp * BW) + rowId * 0.47f;
+                                        float colId = (float)Math.Floor(lx);
+                                        float bx = lx - colId;                  // 0 left .. 1 right
+                                        float by = rowF - rowId;                // 0 top .. 1 bottom
+                                        float gapX = Math.Min(bx, 1f - bx);
+                                        float gapY = Math.Min(by, 1f - by);
+                                        // soft wide seams between the glassy blocks
+                                        float seam = MathUtil.Clamp01(1f - gapX * 9f) + MathUtil.Clamp01(1f - gapY * 12f);
+                                        seam = MathUtil.Clamp01(seam) * (1f - dpt * 0.30f);
+                                        float lit = MathUtil.Clamp01((0.18f - by) * 7f) + MathUtil.Clamp01((0.12f - bx) * 7f);
+                                        float shade = MathUtil.Clamp01((by - 0.82f) * 7f) + MathUtil.Clamp01((bx - 0.88f) * 7f);
+                                        lit = MathUtil.Clamp01(lit) * 0.26f * (1f - dpt * 0.35f);
+                                        shade = MathUtil.Clamp01(shade) * 0.16f * (1f - dpt * 0.35f);
+                                        // block face is just a touch paler than the water around it
+                                        red += (0.50f - red) * 0.10f * (1f - dpt * 0.4f);
+                                        grn += (0.96f - grn) * 0.10f * (1f - dpt * 0.4f);
+                                        blu += (1.00f - blu) * 0.10f * (1f - dpt * 0.4f);
+                                        red += (0.78f - red) * seam * 0.26f; grn += (1.00f - grn) * seam * 0.20f;
+                                        red += lit * 0.30f; grn += lit * 0.10f; blu += lit * 0.05f;
+                                        red -= shade * 0.08f; grn -= shade * 0.08f; blu -= shade * 0.05f;
+                                    }
+                                    // sparse twinkling glints
+                                    float gl = Noise.Value(px * 0.27f + AnimTime * 0.85f, fy * 0.35f - AnimTime * 0.55f, 751);
+                                    if (gl > 0.93f)
+                                    {
+                                        float ga = MathUtil.Clamp01((gl - 0.93f) / 0.06f) * 0.55f * (1f - dpt * 0.35f);
+                                        red += (1f - red) * ga; grn += (1f - grn) * ga; blu += (1f - blu) * ga;
+                                    }
+                                }
+                                if (wetBottom && py >= cp - 1)
+                                {
+                                    red *= 0.70f; grn *= 0.80f; blu *= 0.88f;    // wet rim at the basin floor
+                                }
+                                dst[o] = ToB(red); dst[o + 1] = ToB(grn); dst[o + 2] = ToB(blu); dst[o + 3] = 255;
                                 o += 4;
                             }
                         }
@@ -397,7 +497,8 @@ namespace Swompi.Core
                         // with pale swirls and a cream border (sub-cell precision so it is smooth)
                         if (zone[i] == 1)
                         {
-                            const float Rc = 6.9f;                 // pocket manhattan radius in cells
+                            const float Rc = 7.05f;                // pocket radius in cells
+                            const float PP = 1.35f, INV_P = 1f / 1.35f;   // super-ellipse -> rounded shield
                             for (int py = 0; py < cp; py++)
                             {
                                 int yy = yTop + py;
@@ -412,7 +513,9 @@ namespace Swompi.Core
                                     float mh = 1e9f;
                                     for (int d = 0; d < Sim.Ducks.Count; d++)
                                     {
-                                        float mm = Math.Abs(pcx - (Sim.Ducks[d].Cx + 0.5f)) + Math.Abs(pcy - (Sim.Ducks[d].Cy + 0.5f));
+                                        float ax = Math.Abs(pcx - (Sim.Ducks[d].Cx + 0.5f));
+                                        float ay = Math.Abs(pcy - (Sim.Ducks[d].Cy + 0.5f));
+                                        float mm = (float)Math.Pow(Math.Pow(ax, PP) + Math.Pow(ay, PP), INV_P);
                                         if (mm < mh) mh = mm;
                                     }
                                     float rr = mh / Rc;
@@ -427,10 +530,10 @@ namespace Swompi.Core
                                         cr += (0.42f - cr) * seam * 0.55f; cg += (0.25f - cg) * seam * 0.55f; cb += (0.13f - cb) * seam * 0.55f;
                                         dst[o] = ToB(cr); dst[o + 1] = ToB(cg); dst[o + 2] = ToB(cb); dst[o + 3] = 255;
                                     }
-                                    else if (rr > 0.85f)
+                                    else if (rr > 0.80f)
                                     {
                                         // cream border (slightly deeper towards the bottom)
-                                        float k = (rr - 0.85f) / 0.15f;
+                                        float k = (rr - 0.80f) / 0.20f;
                                         dst[o] = ToB(0.957f - 0.04f * k); dst[o + 1] = ToB(0.815f - 0.05f * k); dst[o + 2] = ToB(0.588f - 0.06f * k); dst[o + 3] = 255;
                                     }
                                     else
@@ -440,7 +543,7 @@ namespace Swompi.Core
                                         float swirl = Noise.Value(xx * 0.095f + n * 4.2f, yy * 0.095f + n * 1.5f, 139);
                                         float sw2 = Noise.Value(xx * 0.050f - swirl * 2.6f, yy * 0.050f + 3.1f, 149);
                                         float v = swirl * 0.55f + sw2 * 0.45f;
-                                        float rim = MathUtil.Clamp01((rr - 0.70f) / 0.15f);
+                                        float rim = MathUtil.Clamp01((rr - 0.66f) / 0.14f);
                                         float edge = 1f - rim * 0.45f;
                                         dst[o] = ToB((0.035f + 0.51f * v * v) * edge);
                                         dst[o + 1] = ToB((0.22f + 0.77f * v * v) * edge);
@@ -527,7 +630,16 @@ namespace Swompi.Core
             float Rv = (y1 - y0) * 0.5f;
             if (Rv < R) R = Rv;
             float t = AnimTime;
-            BathRoom.Draw(c, cx, cy, R, Sim, t);
+            float fill01 = Sim != null ? Sim.BathFill() : 0f;
+            float joy = 0f, sad = 0f;
+            if (Sim != null)
+            {
+                if (Sim.State == SimState.Won) joy = 1f;
+                else if (Sim.State == SimState.Lost) sad = 1f;
+                else if (Sim.TimeSinceBathWater < 1.2f) joy = 1f - Sim.TimeSinceBathWater / 1.2f;
+                if (Sim.CollectedWater >= Sim.NeedWater * 0.999f && Sim.State != SimState.Lost) joy = 1f;
+            }
+            RoomArt.Draw(c, cx, cy, R / RoomArt.OuterR, fill01, joy, sad, t);
         }
 
         void DrawBucket(Canvas c, int ix, int iy)

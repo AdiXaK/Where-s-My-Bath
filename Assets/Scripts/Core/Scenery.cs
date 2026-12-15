@@ -66,6 +66,22 @@ namespace Swompi.Core
                 if (mat[i] == (byte)MatId.Water) waterCount++;
             bool measured = waterCount > 300 && H * py == 720 && W * px == 480;
 
+            // cells hugging the porthole zone: the map's 'b' shape is a coarse circle, so the
+            // cells that fill the gaps around it must read as rock, never as dirt or cave.
+            byte[] roomHalo = new byte[W * H];
+            for (int y = 0; y < H; y++)
+                for (int x = 0; x < W; x++)
+                {
+                    if (zone[y * W + x] != 2 && sp[y * W + x] != (byte)SpecialId.Room) continue;
+                    for (int oy = -1; oy <= 1; oy++)
+                        for (int ox = -1; ox <= 1; ox++)
+                        {
+                            int nx = x + ox, ny = y + oy;
+                            if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+                            roomHalo[ny * W + nx] = 1;
+                        }
+                }
+
             // ---- per-pixel class masks from the cell grid ----------------
             //  0 air/cave, 1 dirt, 2 rock, 3 brick, 4 room-behind, 5 other, 6 water
             byte[] cls = new byte[Cw * Ch];
@@ -80,9 +96,11 @@ namespace Swompi.Core
                     int cx = x / px;
                     int i = cRow + cx;
                     byte m = mat[i];
+                    // The porthole zone (the 'b' cells plus the 1-2 cell halo of rock/dirt around
+                    // them) is drawn as plain rock: the room picture covers its centre, and any
+                    // leftover ring around it must never show dirt/cave colours.
                     byte k;
-                    if (sp[i] == (byte)SpecialId.Room || zone[i] == 2) k = 4;
-                    else if (m == (byte)MatId.Dirt) k = 1;
+                    if (sp[i] == (byte)SpecialId.Room || zone[i] == 2 || roomHalo[i] != 0) k = 4;
                     else if (m == (byte)MatId.Rock) k = 2;
                     else if (m == (byte)MatId.Brick) k = 3;
                     else if (m == (byte)MatId.Water) k = 6;
@@ -92,6 +110,7 @@ namespace Swompi.Core
                         else if (zone[i] == 1) k = 5;
                         else k = 0;
                     }
+                    else if (m == (byte)MatId.Dirt) k = 1;
                     else k = 5;
                     cls[row + x] = k;
                 }
@@ -631,88 +650,115 @@ namespace Swompi.Core
             }
         }
 
+        // ---- plumbing helpers: coordinates are the 320x480 design space of the reference ----
+        // (canvas px = design px * 1.5 because the reference is a 320 px-wide phone screenshot
+        //  and the field is 480 px wide; room art uses the same design space.)
+
+        static void DLine(Canvas c, float x0, float y0, float x1, float y1, float w, Rgba col)
+        {
+            ThickLine(c, x0 * 1.5f, y0 * 1.5f, x1 * 1.5f, y1 * 1.5f, w * 1.5f, col);
+        }
+
+        static void DDot(Canvas c, float x, float y, float r, Rgba col)
+        {
+            c.FillCircle(x * 1.5f, y * 1.5f, r * 1.5f, col);
+        }
+
+        static void DRect(Canvas c, float x0, float y0, float x1, float y1, Rgba col)
+        {
+            c.FillRect(x0 * 1.5f, y0 * 1.5f, x1 * 1.5f, y1 * 1.5f, col);
+        }
+
+        static void DRound(Canvas c, float cx, float cy, float hw, float hh, float rad, float ang, Rgba col, float cov)
+        {
+            RotRoundRect(c, cx * 1.5f, cy * 1.5f, hw * 1.5f, hh * 1.5f, rad * 1.5f, ang, col, cov);
+        }
+
+        // A shaded pipe segment in design space: dark edge, body, soft highlight on the upper side.
+        static void DPipe(Canvas c, float x0, float y0, float x1, float y1, float w, Rgba edge, Rgba body, Rgba hi, Rgba lo)
+        {
+            float dx = x1 - x0, dy = y1 - y0;
+            float len = (float)Math.Sqrt(dx * dx + dy * dy);
+            if (len < 0.01f) return;
+            float nx = -dy / len, ny = dx / len;           // normal (unit)
+            if (ny > 0f) { nx = -nx; ny = -ny; }           // keep the normal pointing "up"
+            DLine(c, x0, y0, x1, y1, w, edge);
+            DLine(c, x0 + nx * 0.6f, y0 + ny * 0.6f, x1 + nx * 0.6f, y1 + ny * 0.6f, w - 2.0f, lo);
+            DLine(c, x0 - nx * 0.6f, y0 - ny * 0.6f, x1 - nx * 0.6f, y1 - ny * 0.6f, w - 2.4f, body);
+            DLine(c, x0 - nx * w * 0.24f, y0 - ny * w * 0.24f, x1 - nx * w * 0.24f, y1 - ny * w * 0.24f, w * 0.28f, hi);
+        }
+
         static void PaintPlumbing(Canvas c, byte[] cls)
         {
-            int Cw = c.W, Ch = c.H;
-            // --- grey drip stain on the rock under the bucket (fuzzy blob in the reference)
-            c.FillEllipse(322f, 452f, 46f, 36f, new Rgba(0.50f, 0.48f, 0.60f, 0.34f));
-            c.FillEllipse(336f, 470f, 34f, 26f, new Rgba(0.55f, 0.53f, 0.64f, 0.28f));
-            c.FillEllipse(306f, 430f, 26f, 18f, new Rgba(0.55f, 0.53f, 0.64f, 0.22f));
+            // --- soft grey stain on the rock under the bucket (design 190..265 x 292..345) ---
+            c.FillEllipse(226f * 1.5f, 318f * 1.5f, 34f * 1.5f, 27f * 1.5f, new Rgba(0.475f, 0.510f, 0.557f, 0.50f));
+            c.FillEllipse(236f * 1.5f, 326f * 1.5f, 24f * 1.5f, 18f * 1.5f, new Rgba(0.475f, 0.510f, 0.557f, 0.38f));
+            c.FillEllipse(214f * 1.5f, 306f * 1.5f, 16f * 1.5f, 12f * 1.5f, new Rgba(0.50f, 0.53f, 0.58f, 0.30f));
 
-            // --- pipe: collar (288,394) -> (322,375) -> (368,366) -> hood entry (404,356)
-            //           hood exit (444,370) -> (477,402) -> off the right edge
-            float w = 13f;
-            // outline
-            ThickLine(c, 288f, 394f, 322f, 375f, w + 5f, PipeEdge);
-            ThickLine(c, 322f, 375f, 368f, 366f, w + 5f, PipeEdge);
-            ThickLine(c, 368f, 366f, 404f, 356f, w + 5f, PipeEdge);
-            ThickLine(c, 444f, 370f, 477f, 402f, w + 5f, PipeEdge);
-            ThickLine(c, 477f, 402f, 502f, 446f, w + 5f, PipeEdge);
-            // shadow side
-            ThickLine(c, 288f, 397f, 322f, 378f, w, PipeLo);
-            ThickLine(c, 322f, 378f, 368f, 369f, w, PipeLo);
-            ThickLine(c, 368f, 369f, 404f, 359f, w, PipeLo);
-            ThickLine(c, 447f, 373f, 480f, 405f, w, PipeLo);
-            // body
-            ThickLine(c, 288f, 393f, 322f, 374f, w - 2f, PipeBody);
-            ThickLine(c, 322f, 374f, 368f, 365f, w - 2f, PipeBody);
-            ThickLine(c, 368f, 365f, 404f, 355f, w - 2f, PipeBody);
-            ThickLine(c, 444f, 369f, 477f, 401f, w - 2f, PipeBody);
-            ThickLine(c, 477f, 401f, 502f, 445f, w - 2f, PipeBody);
-            // highlight
-            ThickLine(c, 290f, 390f, 322f, 372f, 4f, PipeHi);
-            ThickLine(c, 322f, 372f, 368f, 363f, 4f, PipeHi);
-            ThickLine(c, 368f, 363f, 402f, 353f, 4f, PipeHi);
-            ThickLine(c, 446f, 366f, 476f, 396f, 4f, PipeHi);
+            // --- main pipe: collar (190,262) -> bend (216,249) -> (246,244) -> hood (270,232)
+            //     and hood exit (300,236) -> (316,262) -> off the right edge at (319,272)
+            Rgba edge = PipeEdge, body = PipeBody, hi = PipeHi, lo = PipeLo;
+            DPipe(c, 191f, 263f, 214f, 250f, 10.5f, edge, body, hi, lo);
+            DPipe(c, 214f, 250f, 247f, 244.5f, 10.5f, edge, body, hi, lo);
+            DPipe(c, 247f, 244.5f, 270f, 233f, 10.5f, edge, body, hi, lo);
+            DPipe(c, 297f, 233f, 309f, 248f, 10.5f, edge, body, hi, lo);
+            DPipe(c, 309f, 248f, 319f, 271f, 10.5f, edge, body, hi, lo);
 
-            // --- elbow hood: rounded "boot" covering the bend (orig 268..302 x 221..251)
-            ThickLine(c, 404f, 352f, 430f, 336f, 30f, PipeEdge);
-            ThickLine(c, 430f, 336f, 452f, 362f, 30f, PipeEdge);
-            RotRoundRect(c, 428f, 349f, 34f, 23f, 14f, -0.50f, PipeEdge, 1f);
-            RotRoundRect(c, 428f, 349f, 30f, 19f, 12f, -0.50f, HoodLo, 1f);
-            RotRoundRect(c, 427f, 346f, 27f, 16f, 11f, -0.50f, HoodBody, 1f);
-            RotRoundRect(c, 424f, 341f, 18f, 6f, 4f, -0.50f, HoodHi, 0.85f);
-            c.FillEllipse(424f, 360f, 6f, 3.2f, new Rgba(0.14f, 0.30f, 0.30f, 0.8f));
+            // --- elbow hood ("cobra"): a rounded cap bolted over the bend (design 270..302 x 224..252)
+            DRound(c, 286f, 238f, 15.5f, 12.5f, 9f, -0.42f, edge, 1f);
+            DRound(c, 286f, 237.5f, 13.2f, 10.2f, 8f, -0.42f, HoodLo, 1f);
+            DRound(c, 285f, 235.5f, 11.4f, 8.2f, 7f, -0.42f, HoodBody, 1f);
+            DRound(c, 283f, 231.5f, 8.5f, 3.2f, 2.4f, -0.42f, HoodHi, 0.9f);
+            // dark mouth of the hood where the pipe exits
+            DDot(c, 297.5f, 246f, 4.2f, new Rgba(0.12f, 0.22f, 0.24f, 0.85f));
+            DRound(c, 300f, 241f, 4.6f, 2.4f, 1.8f, 0.85f, edge, 0.9f);
 
-            // --- collar ring where the pipe meets the bucket (orig 190,262 -> 285,393)
-            c.FillCircle(286f, 394f, 16f, PipeEdge);
-            c.FillCircle(286f, 394f, 12.5f, PipeLo);
-            c.FillCircle(285f, 392f, 10.5f, PipeBody);
-            c.FillEllipse(282f, 388f, 6f, 3.6f, PipeHi);
-            c.FillCircle(287f, 396f, 4.6f, new Rgba(0.16f, 0.32f, 0.34f));
-            // small rib rings on the pipe right after the collar
-            RotRoundRect(c, 311f, 381f, 5f, 11.5f, 3f, -0.42f, PipeEdge, 1f);
-            RotRoundRect(c, 311f, 381f, 3.6f, 10f, 2.4f, -0.42f, PipeLo, 1f);
-            RotRoundRect(c, 314f, 379f, 2f, 8f, 1.6f, -0.42f, PipeHi, 0.8f);
+            // --- collar ring where the pipe meets the bucket (design 190,262) ---
+            DDot(c, 190f, 262.5f, 8.2f, edge);
+            DDot(c, 190f, 262.5f, 6.6f, PipeLo);
+            DDot(c, 189.6f, 261.8f, 5.4f, PipeBody);
+            c.FillEllipse(188.4f * 1.5f, 259f * 1.5f, 3.0f * 1.5f, 1.8f * 1.5f, PipeHi);
+            DDot(c, 191f, 264f, 2.4f, new Rgba(0.16f, 0.30f, 0.32f));
+            // rib ring just right of the collar
+            DRound(c, 201f, 257f, 2.6f, 6.4f, 1.8f, -0.42f, edge, 1f);
+            DRound(c, 201f, 257f, 1.8f, 5.4f, 1.4f, -0.42f, PipeLo, 1f);
+            DRound(c, 202.2f, 256.2f, 0.9f, 4.2f, 0.9f, -0.42f, PipeHi, 0.8f);
 
-            // --- bucket: dark teal tilted box (orig 152..200 x 250..300)
-            const float bkAng = -0.33f;
-            RotRoundRect(c, 266f, 419f, 41f, 30f, 9f, bkAng, BucketEdge, 1f);
-            RotRoundRect(c, 266f, 419f, 36.5f, 25.5f, 7f, bkAng, BucketLo, 1f);
-            RotRoundRect(c, 265f, 414f, 34f, 15f, 6f, bkAng, BucketBody, 1f);
-            RotRoundRect(c, 260f, 405f, 24f, 6f, 4f, bkAng, BucketHi, 0.9f);
-            // bottom facet shading
-            RotRoundRect(c, 274f, 434f, 26f, 7f, 5f, bkAng, new Rgba(0.02f, 0.14f, 0.15f, 0.75f), 1f);
-            // water level window on the left cheek
-            c.FillEllipse(241f, 431f, 5f, 3.4f, new Rgba(0.62f, 0.86f, 0.86f, 0.85f));
+            // --- bucket: tilted dark-teal rounded box (design 152..200 x 256..296), with its
+            //     spout / intake opening at the upper right and the paler faucet ring bottom-left
+            DRound(c, 174f, 279f, 25f, 17f, 7f, -0.20f, BucketEdge, 1f);
+            DRound(c, 174f, 278.5f, 22.5f, 14.5f, 6f, -0.20f, BucketLo, 1f);
+            DRound(c, 172.5f, 274f, 20.5f, 10.5f, 5f, -0.20f, BucketBody, 1f);
+            DRound(c, 169f, 268f, 14f, 4.2f, 3f, -0.20f, BucketHi, 0.85f);
+            // faceted lower-right shade of the bucket
+            DRound(c, 180f, 286.5f, 15f, 4.4f, 3f, -0.20f, new Rgba(0.02f, 0.14f, 0.15f, 0.7f), 1f);
+            // intake window: bright pale-teal patch on the top-right cheek
+            c.FillEllipse(180f * 1.5f, 268f * 1.5f, 6.4f * 1.5f, 4.4f * 1.5f, new Rgba(0.80f, 0.94f, 0.95f, 0.95f));
+            c.FillEllipse(181.5f * 1.5f, 269.5f * 1.5f, 4.6f * 1.5f, 2.8f * 1.5f, new Rgba(0.43f, 0.74f, 0.77f, 0.95f));
+            // water glint in the intake
+            c.FillEllipse(179f * 1.5f, 266.5f * 1.5f, 2.6f * 1.5f, 1.4f * 1.5f, new Rgba(0.86f, 0.98f, 1f, 0.9f));
 
-            // --- faucet mouth ring at the bucket bottom-left (orig 152,293 -> 228,440)
-            c.FillCircle(231f, 444f, 15f, BucketEdge);
-            c.FillCircle(231f, 444f, 11.5f, PipeLo);
-            c.FillCircle(230f, 442f, 10f, PipeBody);
-            c.FillEllipse(227f, 438f, 6f, 3.6f, PipeHi);
-            c.FillCircle(233f, 447f, 4.4f, new Rgba(0.10f, 0.26f, 0.28f));
+            // --- faucet mouth ring at the bucket's bottom-left (design 152..172 x 282..300) ---
+            DDot(c, 161f, 291f, 9.2f, BucketEdge);
+            DDot(c, 161f, 291f, 7.6f, new Rgba(0.42f, 0.62f, 0.66f));
+            c.FillEllipse(160.5f * 1.5f, 289.5f * 1.5f, 6.2f, 4.2f, new Rgba(0.72f, 0.88f, 0.90f));
+            c.FillEllipse(159f * 1.5f, 288f * 1.5f, 4.0f, 2.4f, new Rgba(0.86f, 0.95f, 0.96f, 0.9f));
 
-            // --- stub pipe down to the porthole (orig x 158..172, y 300..333 -> field 237..258, 450..500)
-            float sx = 247.5f;
-            c.FillRect(sx - 12f, 448f, sx + 12f, 458f, PipeEdge);      // top flange
-            c.FillRect(sx - 8f, 451f, sx + 8f, 456f, PipeLo);
-            c.FillRect(sx - 5f, 456f, sx + 5f, 500f, PipeEdge);
-            c.FillRect(sx - 2.5f, 456f, sx + 2.5f, 500f, PipeBody);
-            c.FillRect(sx - 2.5f, 456f, sx - 0.5f, 496f, PipeHi);
-            c.FillRect(sx - 11f, 494f, sx + 11f, 503f, PipeEdge);      // bottom flange
-            c.FillRect(sx - 7.5f, 496.5f, sx + 7.5f, 500.5f, PipeLo);
-            c.FillRect(sx - 6f, 497f, sx + 6f, 498.5f, PipeBody);
+            // --- stub pipe down to the porthole (design x 154..170, y 297..335) ---
+            // top flange
+            DRect(c, 154f, 296.5f, 170f, 301f, edge);
+            DRect(c, 155.5f, 297.5f, 168.5f, 300.5f, new Rgba(0.56f, 0.70f, 0.72f));
+            DRect(c, 157f, 298f, 164f, 299.5f, PipeHi);
+            // tube
+            DRect(c, 157.5f, 301f, 166.5f, 326f, edge);
+            DRect(c, 159f, 301f, 165f, 326f, PipeLo);
+            DRect(c, 159.5f, 301f, 162.5f, 326f, PipeBody);
+            DRect(c, 160f, 301f, 161.2f, 325f, PipeHi);
+            // bottom flange (where it meets the room ring)
+            DRect(c, 153.5f, 326f, 170.5f, 334f, edge);
+            DRect(c, 155f, 327f, 169f, 332.5f, new Rgba(0.50f, 0.66f, 0.68f));
+            DRect(c, 156.5f, 328f, 167.5f, 330.5f, PipeBody);
+            DRect(c, 157f, 328.5f, 163f, 329.5f, PipeHi);
         }
     }
 }
