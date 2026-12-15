@@ -408,6 +408,102 @@ namespace Swompi.Core
             }
         }
 
+        /// <summary>Straight-alpha blit of a whole sprite scaled by `scale` (destination size =
+        /// source size * scale) with a global alpha.  Enlarging uses bilinear sampling, shrinking
+        /// integrates the covered source footprint so small sprites stay smooth (no dropped pixels).</summary>
+        public void BlitBlendScaled(Canvas src, float dx, float dy, float scale, float alpha)
+        {
+            if (scale <= 0.0001f || alpha <= 0.001f) return;
+            float dw = src.W * scale, dh = src.H * scale;
+            int ix0 = (int)Math.Floor(dx), iy0 = (int)Math.Floor(dy);
+            int ix1 = (int)Math.Ceiling(dx + dw), iy1 = (int)Math.Ceiling(dy + dh);
+            if (ix0 < 0) ix0 = 0;
+            if (iy0 < 0) iy0 = 0;
+            if (ix1 > W) ix1 = W;
+            if (iy1 > H) iy1 = H;
+            byte[] sp = src.Px;
+            int sw = src.W, sh = src.H;
+            float inv = 1f / scale;
+            if (scale >= 0.999f)
+            {
+                // enlarge (or 1:1): bilinear sample at pixel centres
+                for (int y = iy0; y < iy1; y++)
+                {
+                    float v = ((y + 0.5f) - dy) * inv - 0.5f;
+                    int v0 = (int)Math.Floor(v);
+                    float fv = v - v0;
+                    if (v0 < -1 || v0 >= sh) continue;
+                    int v1 = v0 + 1;
+                    if (v0 < 0) v0 = 0; if (v0 >= sh) v0 = sh - 1;
+                    if (v1 < 0) v1 = 0; if (v1 >= sh) v1 = sh - 1;
+                    for (int x = ix0; x < ix1; x++)
+                    {
+                        float u = ((x + 0.5f) - dx) * inv - 0.5f;
+                        int u0 = (int)Math.Floor(u);
+                        float fu = u - u0;
+                        if (u0 < -1 || u0 >= sw) continue;
+                        int u1 = u0 + 1;
+                        if (u0 < 0) u0 = 0; if (u0 >= sw) u0 = sw - 1;
+                        if (u1 < 0) u1 = 0; if (u1 >= sw) u1 = sw - 1;
+                        float w00 = (1f - fu) * (1f - fv), w10 = fu * (1f - fv), w01 = (1f - fu) * fv, w11 = fu * fv;
+                        int i00 = (v0 * sw + u0) * 4, i10 = (v0 * sw + u1) * 4, i01 = (v1 * sw + u0) * 4, i11 = (v1 * sw + u1) * 4;
+                        float sa = (sp[i00 + 3] * w00 + sp[i10 + 3] * w10 + sp[i01 + 3] * w01 + sp[i11 + 3] * w11) * (1f / 255f);
+                        if (sa <= 0.002f) continue;
+                        float sr = (sp[i00] * sp[i00 + 3] * w00 + sp[i10] * sp[i10 + 3] * w10 + sp[i01] * sp[i01 + 3] * w01 + sp[i11] * sp[i11 + 3] * w11) * (1f / 255f);
+                        float sg = (sp[i00 + 1] * sp[i00 + 3] * w00 + sp[i10 + 1] * sp[i10 + 3] * w10 + sp[i01 + 1] * sp[i01 + 3] * w01 + sp[i11 + 1] * sp[i11 + 3] * w11) * (1f / 255f);
+                        float sb = (sp[i00 + 2] * sp[i00 + 3] * w00 + sp[i10 + 2] * sp[i10 + 3] * w10 + sp[i01 + 2] * sp[i01 + 3] * w01 + sp[i11 + 2] * sp[i11 + 3] * w11) * (1f / 255f);
+                        float invA = 1f / (sa * 255f);
+                        Blend(x, y, new Rgba(sr * invA, sg * invA, sb * invA, 1f), sa * alpha);
+                    }
+                }
+            }
+            else
+            {
+                // shrink: integrate every source pixel footprint intersecting the destination pixel
+                for (int y = iy0; y < iy1; y++)
+                {
+                    float v0f = ((y) - dy) * inv, v1f = ((y + 1) - dy) * inv;
+                    if (v1f <= 0f || v0f >= sh) continue;
+                    if (v0f < 0f) v0f = 0f;
+                    if (v1f > sh) v1f = sh;
+                    int sv0 = (int)Math.Floor(v0f), sv1 = (int)Math.Ceiling(v1f);
+                    for (int x = ix0; x < ix1; x++)
+                    {
+                        float u0f = ((x) - dx) * inv, u1f = ((x + 1) - dx) * inv;
+                        if (u1f <= 0f || u0f >= sw) continue;
+                        if (u0f < 0f) u0f = 0f;
+                        if (u1f > sw) u1f = sw;
+                        int su0 = (int)Math.Floor(u0f), su1 = (int)Math.Ceiling(u1f);
+                        float sa = 0f, sr = 0f, sg = 0f, sb = 0f;
+                        for (int sy = sv0; sy < sv1; sy++)
+                        {
+                            float fy = Math.Min(v1f, sy + 1f) - Math.Max(v0f, sy);
+                            if (fy <= 0f) continue;
+                            for (int sx = su0; sx < su1; sx++)
+                            {
+                                float fx = Math.Min(u1f, sx + 1f) - Math.Max(u0f, sx);
+                                if (fx <= 0f) continue;
+                                float wgt = fx * fy;
+                                int si = (sy * sw + sx) * 4;
+                                byte a = sp[si + 3];
+                                if (a == 0) continue;
+                                float aw = a * (1f / 255f) * wgt;
+                                sa += aw;
+                                sr += sp[si] * aw;
+                                sg += sp[si + 1] * aw;
+                                sb += sp[si + 2] * aw;
+                            }
+                        }
+                        float area = (u1f - u0f) * (v1f - v0f);
+                        if (area <= 0.0001f || sa <= 0.002f * area) continue;
+                        float invSum = 1f / (sa * 255f);
+                        float cov = MathUtil.Clamp01(sa / area) * alpha;
+                        Blend(x, y, new Rgba(sr * invSum, sg * invSum, sb * invSum, 1f), cov);
+                    }
+                }
+            }
+        }
+
         /// <summary>Fast opaque copy of another canvas (no blending, ignores source alpha).</summary>
         public void Blit(Canvas src, int dx, int dy)
         {
@@ -419,6 +515,43 @@ namespace Swompi.Core
                 int sOff = y * rowBytes;
                 int tOff = (ty * W + dx) * 4;
                 Buffer.BlockCopy(src.Px, sOff, Px, tOff, rowBytes);
+            }
+        }
+
+        /// <summary>Straight-alpha blit of a source region onto this canvas at (dx, dy).</summary>
+        public void BlitBlendRegion(Canvas src, int sx, int sy, int w, int h, int dx, int dy)
+        {
+            for (int y = 0; y < h; y++)
+            {
+                int ty = y + dy;
+                if (ty < 0 || ty >= H) continue;
+                int srow = sy + y;
+                if (srow < 0 || srow >= src.H) continue;
+                for (int x = 0; x < w; x++)
+                {
+                    int tx = x + dx;
+                    if (tx < 0 || tx >= W) continue;
+                    int scol = sx + x;
+                    if (scol < 0 || scol >= src.W) continue;
+                    int si = (srow * src.W + scol) * 4;
+                    byte a = src.Px[si + 3];
+                    if (a == 0) continue;
+                    int ti = (ty * W + tx) * 4;
+                    if (a == 255)
+                    {
+                        Px[ti] = src.Px[si]; Px[ti + 1] = src.Px[si + 1]; Px[ti + 2] = src.Px[si + 2]; Px[ti + 3] = 255;
+                        continue;
+                    }
+                    float sa = a * (1f / 255f);
+                    float da = Px[ti + 3] * (1f / 255f);
+                    float outA = sa + da * (1f - sa);
+                    if (outA < 0.0001f) continue;
+                    float inv = 1f / outA;
+                    Px[ti] = (byte)((src.Px[si] * sa + Px[ti] * da * (1f - sa)) * inv + 0.5f);
+                    Px[ti + 1] = (byte)((src.Px[si + 1] * sa + Px[ti + 1] * da * (1f - sa)) * inv + 0.5f);
+                    Px[ti + 2] = (byte)((src.Px[si + 2] * sa + Px[ti + 2] * da * (1f - sa)) * inv + 0.5f);
+                    Px[ti + 3] = (byte)(outA * 255f + 0.5f);
+                }
             }
         }
 
