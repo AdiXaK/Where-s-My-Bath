@@ -23,7 +23,7 @@ namespace Swompi.Core
     public sealed class GameProgress
     {
         readonly ISaveBackend backend;
-        public const int LevelCount = 12;
+        public const int LevelCount = 1;
 
         public GameProgress(ISaveBackend backend)
         {

@@ -36,6 +36,7 @@ namespace Swompi.Core
                 case ButtonStyle.Blue: top = Ui.Lighten(Theme.BtnBlue, 0.22f); bottom = Theme.BtnBlue; lip = Theme.BtnBlueDark; text = Theme.TextLight; break;
                 case ButtonStyle.Red: top = Ui.Lighten(Theme.BtnRed, 0.22f); bottom = Theme.BtnRed; lip = Theme.BtnRedDark; text = Theme.TextLight; break;
                 case ButtonStyle.Yellow: top = Ui.Lighten(Theme.BtnYellow, 0.3f); bottom = Theme.BtnYellow; lip = Theme.BtnYellowDark; text = Theme.TextDark; break;
+                case ButtonStyle.Cyan: top = Ui.Lighten(Theme.BtnCyan, 0.42f); bottom = Theme.BtnCyan; lip = Theme.BtnCyanDark; text = Theme.TextLight; break;
                 case ButtonStyle.Grey: top = Ui.Lighten(Theme.BtnGrey, 0.2f); bottom = Theme.BtnGrey; lip = Theme.BtnGreyDark; text = Theme.TextLight; break;
                 default: top = new Rgba(0.22f, 0.32f, 0.4f); bottom = new Rgba(0.14f, 0.22f, 0.29f); lip = new Rgba(0.07f, 0.12f, 0.16f); text = Theme.TextLight; break;
             }

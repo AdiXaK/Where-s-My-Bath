@@ -1,14 +1,12 @@
-// Sandbox-style cellular automaton for the game world + all gameplay rules.
-// Pure C# (no UnityEngine) so it is testable in the headless harness.
+// Cellular-automaton game world + all gameplay rules. Pure C# (no UnityEngine).
 //
-// Every level tile (48x48 px on the virtual 1280x720 canvas) is split into
-// 12x12 cells of 4x4 px, so the world grid is 264x156 = 41184 cells.  Every
-// cell holds one material: air, soil (static earth that is removed cell by
-// cell with the digging brush), brick wall, water or poison.  Liquids follow
-// classic falling-sand rules with a little horizontal "momentum": they fall,
-// slide diagonally, then run sideways, bounce off walls and level out - so
-// water pours through carved tunnels, drips, splashes and pools like in
-// particle sandbox games.
+// The world is a falling-sand automaton: the whole level is one grid of cells
+// (one map character = one cell), every cell holds exactly one material:
+// air, dirt (diggable), brick, rock, water or poison.  There are no tiles:
+// digging removes individual dirt cells, liquids move cell by cell (fall,
+// slide diagonally, run sideways with a little momentum), water touching
+// poison turns into poison, and the fixtures (faucet, drain, sources, ducks)
+// are just marked cells of the same grid.
 using System;
 using System.Collections.Generic;
 
@@ -18,30 +16,26 @@ namespace Swompi.Core
 
     public enum LoseReason { None = 0, PoisonInBath = 1, NotEnoughWater = 2 }
 
-    public enum CellBase : byte
-    {
-        Empty = 0,
-        Dirt = 1,
-        DirtItem = 2,
-        Wall = 3,
-        ToggleBlock = 4,
-        Gate = 5,
-        Switch = 6,
-        WaterSource = 7,
-        PoisonSource = 8,
-        Bath = 9,
-        Drain = 10,
-        Duck = 11,
-    }
-
     /// <summary>Material stored in one cellular-automaton cell.</summary>
     public enum MatId : byte
     {
         Air = 0,
         Dirt = 1,
-        Wall = 2,
+        Brick = 2,
         Water = 3,
         Poison = 4,
+        Rock = 5,
+    }
+
+    /// <summary>Gameplay role of a cell (marker, does not change the material).</summary>
+    public enum SpecialId : byte
+    {
+        None = 0,
+        Faucet = 1,         // 'B' consumes water: it is collected into the bath
+        Drain = 2,          // 'D' consumes any liquid (wasted)
+        WaterSource = 3,    // 'S' emits water
+        PoisonSource = 4,   // 'P' emits poison
+        Room = 5,           // 'b' bath room zone (scenery)
     }
 
     public enum SimEventType
@@ -51,7 +45,6 @@ namespace Swompi.Core
         WaterCollected = 2,
         DuckCollected = 3,
         DuckRuined = 4,
-        SwitchOn = 5,
         PoisonInBath = 6,
         Win = 7,
         Lose = 8,
@@ -62,80 +55,58 @@ namespace Swompi.Core
     public struct SimEvent
     {
         public SimEventType Type;
-        public float X, Y;        // tile-space position (cell centre for Dig events)
+        public float X, Y;        // cell coordinates (x right, y up)
         public float Value;
-        public int CellX, CellY;  // cell coordinates (Dig: the cell that was removed)
+        public int CellX, CellY;
+    }
+
+    /// <summary>A rubber duck sitting in its diamond pocket inside the dirt.</summary>
+    public sealed class Duck
+    {
+        public int Cx, Cy;                 // pocket centre (cells)
+        public float Radius = Simulation.DuckPocketRadius;
+        public float Drink;                // water cells absorbed so far
+        public int State;                  // 0 waiting, 1 collected, 2 ruined
+        public float Fill { get { return MathUtil.Clamp01(Drink / Simulation.DuckNeedCells); } }
     }
 
     public sealed class Simulation
     {
-        // --- grid resolution ---------------------------------------------
+        // --- grid / gameplay tuning -----------------------------------------
         public const float StepDt = 1f / 60f;
-        public const int CellsPerTile = 12;                       // cells along one tile edge
-        public const int CellPx = 4;                              // virtual pixels per cell (48 / 12)
-        public const int CellsPerTileSq = CellsPerTile * CellsPerTile; // 144 cells per tile
-        public const float InvCells = 1f / CellsPerTileSq;        // cells -> tile-volume units
+        public const int CellPx = 4;             // virtual pixels per cell (render hint)
+        public const int CellsPerDrop = 24;      // cells of water in one drop (gameplay unit)
 
-        // --- gameplay tuning (cell counts unless marked otherwise) --------
-        public const int WaterEmitCells = 12;      // cells emitted per step by a water source
-        public const int PoisonEmitCells = 8;      // cells emitted per step by a poison source
-        public const int SwitchTriggerCells = 30;  // water on the plate that flips the mechanism
-        public const int DuckRuinCells = 6;        // poison cells inside the duck tile ruin it
-        public const int DuckAbsorbCells = 158;    // ~1.1 tile volume fills one duck
-        public const int DuckDrinkCells = 8;       // max cells a duck drinks per step
-        public const int ItemDigCells = 60;        // dirt cells dug from an item tile before it pops
-
-        public const float BathPoisonTolerance = 0.25f;  // tile volumes (HUD + lose rule)
-        public const float DefaultWaterBudget = 34f;     // tile volumes
-        public const float DefaultPoisonBudget = 26f;
+        public const int WaterEmitPerStep = 4;   // cells emitted per step by one S cell
+        public const int PoisonEmitPerStep = 3;
+        public const float DuckPickRadius = 4.8f;// water this close to the duck centre is drunk
+        public const int DuckNeedCells = 30;     // water cells that fill one duck
+        public const int DuckDrinkPerStep = 5;   // max cells a duck drinks per step
+        public const int DuckRuinCells = 4;      // poison cells in the pocket ruin the duck
+        public const float DuckPocketRadius = 7.6f; // diamond pocket radius in cells
+        public const float BathPoisonTolerance = 0.25f; // drops of poison the faucet tolerates
 
         public readonly int Width;
         public readonly int Height;
-        public readonly int Count;       // tile count
-        public readonly int CellW;
-        public readonly int CellH;
-        public readonly int CellCount;
+        public readonly int CellCount;    // Width * Height cells
         public readonly LevelDef Def;
 
-        // tile-level structure
-        public readonly CellBase[] Base;
-        public readonly int[] DirtLeft;       // per tile: soil cells still in place
-        public readonly bool[] ItemTaken;     // per tile: buried item already collected
-        public readonly float[] DuckFill;     // 0..1
-        public readonly byte[] DuckState;     // 0 waiting, 1 collected, 2 ruined
-        readonly float[] waterBudget;         // per tile, tile volumes (sources only)
-        readonly float[] poisonBudget;
-        readonly bool[] switchUsed;
-        readonly int[] duckDrunk;
+        // --- cellular-automaton grid ----------------------------------------
+        public readonly byte[] Mat;       // MatId per cell, index = y * Width + x (y up)
+        public readonly byte[] Special;   // Special per cell
+        public readonly byte[] Zone;      // 0 none, 1 duck pocket (render hint)
+        public readonly byte[] item;      // 1 = buried collectible in this dirt cell
+        readonly byte[] moved;            // scratch: cell already moved this step
+        readonly byte[] flowDir;          // liquid momentum: 0 none, 1 right, 2 left
+        readonly float[] sourceBudget;    // water/poison cells still to emit, per source cell
+        readonly List<int> sourceCells = new List<int>(4);
 
-        // cellular-automaton grid
-        public readonly byte[] Mat;           // MatId per cell, index = cy * CellW + cx (y up)
-        readonly byte[] hard;                 // 1 inside a closed gate / solid toggle block
-        readonly byte[] moved;                // scratch: cell already moved this step
-        readonly byte[] flowDir;              // liquid momentum: 0 none, 1 right, 2 left
-
-        // cached tile lists
-        readonly List<int> bathTiles = new List<int>(2);
-        readonly List<int> drainTiles = new List<int>(4);
-        readonly List<int> duckTiles = new List<int>(8);
-        readonly List<int> switchTiles = new List<int>(2);
-        readonly List<int> toggleTiles = new List<int>(16);
-        readonly List<int> gateTiles = new List<int>(4);
-        readonly List<int> waterSourceTiles = new List<int>(4);
-        readonly List<int> poisonSourceTiles = new List<int>(4);
-
-        public float StartWaterBudget;
-        public float StartPoisonBudget;
-
-        public bool ToggleBlocksSolid = true;
-        public bool GateOpen = false;
-        public int SwitchesPressed;
+        public readonly List<Duck> Ducks = new List<Duck>(4);
 
         float collectedCells;
-        public float CollectedWater { get { return collectedCells * InvCells; } }
-        public float BathPoison;
-        public float WastedWater;
-        public float DrainedPoison;
+        public float BathPoison;          // drops
+        public float WastedWater;         // drops (poison contamination, drains)
+        public float DrainedPoison;       // drops
         public int DucksCollected;
         public int DucksRuined;
         public int DucksTotal;
@@ -147,14 +118,14 @@ namespace Swompi.Core
         public float BathActivity;
         public float TimeSinceBathWater = 99f;
         public float PoisonPulse;
-        public int BathTileX = -1, BathTileY = -1;
+        public float LastPickX, LastPickY;
 
         public SimState State = SimState.Playing;
         public LoseReason LoseReason = LoseReason.None;
 
-        // digging feedback for the view (dust / sound): cells removed since the view last looked
+        // digging feedback for the view (dust / sound)
         public int DugPending;
-        public float LastDugX, LastDugY;
+        public float LastDugX, LastDugY;   // cell coordinates
 
         public readonly List<SimEvent> Events = new List<SimEvent>(64);
 
@@ -163,207 +134,193 @@ namespace Swompi.Core
             Def = def;
             Width = def.Width;
             Height = def.Height;
-            Count = Width * Height;
-            CellW = Width * CellsPerTile;
-            CellH = Height * CellsPerTile;
-            CellCount = CellW * CellH;
-
-            Base = new CellBase[Count];
-            DirtLeft = new int[Count];
-            ItemTaken = new bool[Count];
-            DuckFill = new float[Count];
-            DuckState = new byte[Count];
-            waterBudget = new float[Count];
-            poisonBudget = new float[Count];
-            switchUsed = new bool[Count];
-            duckDrunk = new int[Count];
+            CellCount = Width * Height;
 
             Mat = new byte[CellCount];
-            hard = new byte[CellCount];
+            Special = new byte[CellCount];
+            Zone = new byte[CellCount];
+            item = new byte[CellCount];
             moved = new byte[CellCount];
             flowDir = new byte[CellCount];
-
-            StartWaterBudget = def.SourceBudget > 0f ? def.SourceBudget : DefaultWaterBudget;
-            StartPoisonBudget = def.PoisonBudget > 0f ? def.PoisonBudget : DefaultPoisonBudget;
+            sourceBudget = new float[CellCount];
 
             int waterSources = 0, poisonSources = 0;
             for (int y = 0; y < Height; y++)
             {
                 for (int x = 0; x < Width; x++)
                 {
-                    char c = def.TileAt(x, y);
+                    char c = def.CellAt(x, y);
                     int i = y * Width + x;
-                    CellBase b;
                     switch (c)
                     {
-                        case '#': b = CellBase.Wall; break;
-                        case ' ': b = CellBase.Dirt; break;
-                        case '.': b = CellBase.Empty; break;
-                        case 'S': b = CellBase.WaterSource; waterSources++; waterSourceTiles.Add(i); break;
-                        case 'P': b = CellBase.PoisonSource; poisonSources++; poisonSourceTiles.Add(i); break;
-                        case 'B': b = CellBase.Bath; BathTileX = x; BathTileY = y; bathTiles.Add(i); break;
-                        case 'D': b = CellBase.Drain; drainTiles.Add(i); break;
-                        case 'G': b = CellBase.Gate; gateTiles.Add(i); break;
-                        case 't': b = CellBase.ToggleBlock; toggleTiles.Add(i); break;
-                        case '/': b = CellBase.Switch; switchTiles.Add(i); break;
-                        case 'w': b = CellBase.Empty; FillTileCells(x, y, (byte)MatId.Water); break;
-                        case 'p': b = CellBase.Empty; FillTileCells(x, y, (byte)MatId.Poison); break;
-                        case '*': b = CellBase.Duck; DucksTotal++; duckTiles.Add(i); break;
-                        case 'O': b = CellBase.DirtItem; ItemsTotal++; DirtLeft[i] = CellsPerTileSq; FillTileCells(x, y, (byte)MatId.Dirt); break;
-                        default: b = CellBase.Empty; break;
-                    }
-                    Base[i] = b;
-                    if (b == CellBase.Dirt)
-                    {
-                        DirtLeft[i] = CellsPerTileSq;
-                        FillTileCells(x, y, (byte)MatId.Dirt);
-                    }
-                    else if (b == CellBase.Wall)
-                    {
-                        FillTileCells(x, y, (byte)MatId.Wall);
-                    }
-                    else if (b == CellBase.ToggleBlock)
-                    {
-                        FillHardBlock(x, y, 1); // solid for now; the material stays air so it can open
-                    }
-                    else if (b == CellBase.Gate)
-                    {
-                        FillHardBlock(x, y, 1);
+                        case '#': Mat[i] = (byte)MatId.Brick; break;
+                        case 'R': Mat[i] = (byte)MatId.Rock; break;
+                        case ' ': Mat[i] = (byte)MatId.Dirt; break;
+                        case '.': Mat[i] = (byte)MatId.Air; break;
+                        case 'w': Mat[i] = (byte)MatId.Water; break;
+                        case 'p': Mat[i] = (byte)MatId.Poison; break;
+                        case 'B': Special[i] = (byte)SpecialId.Faucet; break;
+                        case 'b': Special[i] = (byte)SpecialId.Room; Zone[i] = 2; break;
+                        case 'D': Special[i] = (byte)SpecialId.Drain; break;
+                        case 'S': Special[i] = (byte)SpecialId.WaterSource; waterSources++; sourceCells.Add(i); break;
+                        case 'P': Special[i] = (byte)SpecialId.PoisonSource; poisonSources++; sourceCells.Add(i); break;
+                        case '*':
+                            {
+                                var d = new Duck();
+                                d.Cx = x; d.Cy = y;
+                                Ducks.Add(d);
+                                DucksTotal++;
+                                break;
+                            }
+                        case 'O': Mat[i] = (byte)MatId.Dirt; item[i] = 1; ItemsTotal++; break;
+                        default: Mat[i] = (byte)MatId.Air; break;
                     }
                 }
             }
 
+            // Source budgets (in cells; the level value is given in drops).
             if (waterSources > 0)
             {
-                float share = StartWaterBudget / waterSources;
-                for (int k = 0; k < waterSourceTiles.Count; k++) waterBudget[waterSourceTiles[k]] = share;
+                float total = (def.SourceBudget > 0f ? def.SourceBudget : 20f) * CellsPerDrop;
+                float share = total / waterSources;
+                for (int k = 0; k < sourceCells.Count; k++)
+                    if (Special[sourceCells[k]] == (byte)SpecialId.WaterSource) sourceBudget[sourceCells[k]] = share;
             }
             if (poisonSources > 0)
             {
-                float share = StartPoisonBudget / poisonSources;
-                for (int k = 0; k < poisonSourceTiles.Count; k++) poisonBudget[poisonSourceTiles[k]] = share;
+                float total = (def.PoisonBudget > 0f ? def.PoisonBudget : 12f) * CellsPerDrop;
+                float share = total / poisonSources;
+                for (int k = 0; k < sourceCells.Count; k++)
+                    if (Special[sourceCells[k]] == (byte)SpecialId.PoisonSource) sourceBudget[sourceCells[k]] = share;
             }
-            if (def.StartWater > 0f) collectedCells = def.StartWater * CellsPerTileSq;
+
+            // Carve the diamond pockets around the ducks (air + teal zone marker).
+            for (int k = 0; k < Ducks.Count; k++)
+            {
+                Duck d = Ducks[k];
+                int r = (int)Math.Ceiling(d.Radius);
+                for (int yy = d.Cy - r; yy <= d.Cy + r; yy++)
+                {
+                    if (yy < 0 || yy >= Height) continue;
+                    for (int xx = d.Cx - r; xx <= d.Cx + r; xx++)
+                    {
+                        if (xx < 0 || xx >= Width) continue;
+                        if (Math.Abs(xx - d.Cx) + Math.Abs(yy - d.Cy) > d.Radius) continue;
+                        int i = yy * Width + xx;
+                        if (Mat[i] == (byte)MatId.Dirt) Mat[i] = (byte)MatId.Air;
+                        Zone[i] = 1;
+                    }
+                }
+            }
+
+            if (def.StartWater > 0f) collectedCells = def.StartWater * CellsPerDrop;
         }
 
         // ---------------------------------------------------------------
-        //  Cell helpers
+        //  Queries
         // ---------------------------------------------------------------
-
-        void FillTileCells(int tx, int ty, byte mat)
-        {
-            int cx0 = tx * CellsPerTile, cy0 = ty * CellsPerTile;
-            for (int cy = cy0; cy < cy0 + CellsPerTile; cy++)
-            {
-                int row = cy * CellW;
-                for (int cx = cx0; cx < cx0 + CellsPerTile; cx++) Mat[row + cx] = mat;
-            }
-        }
-
-        void FillHardBlock(int tx, int ty, byte value)
-        {
-            int cx0 = tx * CellsPerTile, cy0 = ty * CellsPerTile;
-            for (int cy = cy0; cy < cy0 + CellsPerTile; cy++)
-            {
-                int row = cy * CellW;
-                for (int cx = cx0; cx < cx0 + CellsPerTile; cx++) hard[row + cx] = value;
-            }
-        }
-
-        void RefreshHardBlocks()
-        {
-            for (int k = 0; k < toggleTiles.Count; k++)
-            {
-                int t = toggleTiles[k];
-                FillHardBlock(t % Width, t / Width, ToggleBlocksSolid ? (byte)1 : (byte)0);
-            }
-            for (int k = 0; k < gateTiles.Count; k++)
-            {
-                int t = gateTiles[k];
-                FillHardBlock(t % Width, t / Width, GateOpen ? (byte)0 : (byte)1);
-            }
-        }
 
         public int Idx(int x, int y) { return y * Width + x; }
         public bool InBounds(int x, int y) { return x >= 0 && y >= 0 && x < Width && y < Height; }
 
-        /// <summary>Whether the tile currently blocks fluids as a whole (tile-level query).</summary>
-        public bool IsSolid(int x, int y)
+        /// <summary>Whether the cell blocks fluids (anything except air). Out of bounds counts as solid.</summary>
+        public bool IsSolidCell(int x, int y)
         {
             if (x < 0 || y < 0 || x >= Width || y >= Height) return true;
-            int i = y * Width + x;
-            switch (Base[i])
-            {
-                case CellBase.Wall: return true;
-                case CellBase.Dirt:
-                case CellBase.DirtItem: return DirtLeft[i] > 0;
-                case CellBase.ToggleBlock: return ToggleBlocksSolid;
-                case CellBase.Gate: return !GateOpen;
-                default: return false;
-            }
-        }
-
-        /// <summary>Tile volume of liquid currently in a tile (0..2 in tile units), for the renderer.</summary>
-        public float TileFluid(int tileIndex)
-        {
-            int tx = tileIndex % Width, ty = tileIndex / Width;
-            int cx0 = tx * CellsPerTile, cy0 = ty * CellsPerTile;
-            int n = 0;
-            for (int cy = cy0; cy < cy0 + CellsPerTile; cy++)
-            {
-                int row = cy * CellW;
-                for (int cx = cx0; cx < cx0 + CellsPerTile; cx++)
-                {
-                    byte mm = Mat[row + cx];
-                    if (mm == (byte)MatId.Water || mm == (byte)MatId.Poison) n++;
-                }
-            }
-            return n * InvCells;
-        }
-
-        /// <summary>Tile volume of water still waiting in the source pipe (0..budget).</summary>
-        public float SourceBudget(int tileIndex)
-        {
-            if (Base[tileIndex] == CellBase.WaterSource) return waterBudget[tileIndex];
-            if (Base[tileIndex] == CellBase.PoisonSource) return poisonBudget[tileIndex];
-            return 0f;
+            return Mat[y * Width + x] != (byte)MatId.Air;
         }
 
         public float NeedWater { get { return Def.NeedWater; } }
+        public float NeedCells { get { return Def.NeedWater * CellsPerDrop; } }
+        public float CollectedWater { get { return collectedCells / CellsPerDrop; } }
+        public int DropsCollected { get { return (int)(collectedCells / CellsPerDrop); } }
 
-        float NeedCells { get { return Def.NeedWater * CellsPerTileSq; } }
+        /// <summary>Drops collected beyond the required amount (overflow bonus).</summary>
+        public int ExtraDrops
+        {
+            get
+            {
+                int e = (int)((collectedCells - NeedCells) / CellsPerDrop);
+                return e > 0 ? e : 0;
+            }
+        }
 
-        /// <summary>Centre of a cell in tile coordinates.</summary>
-        public static float CellToTileX(int cx) { return (cx + 0.5f) * (1f / CellsPerTile); }
-        public static float CellToTileY(int cy) { return (cy + 0.5f) * (1f / CellsPerTile); }
+        public int DuckBonus { get { return DucksCollected * 100; } }
+        public int OverflowBonus { get { return ExtraDrops * 100; } }
+
+        public int TimeBonus
+        {
+            get
+            {
+                float par = Def.ParTime > 0f ? Def.ParTime : 60f;
+                float f = (par - Time) / par;
+                if (f <= 0f) return 0;
+                return (int)(f * 100f) * 10;
+            }
+        }
+
+        public int Score { get { return TimeBonus + DuckBonus + OverflowBonus; } }
+
+        /// <summary>Praise shown on the results curtain ("Excellent!" in the original).</summary>
+        public string Rating
+        {
+            get
+            {
+                int s = Score;
+                if (s >= 1100) return "Превосходно!";
+                if (s >= 400) return "Отлично!";
+                if (s >= 150) return "Здорово!";
+                return "Неплохо!";
+            }
+        }
+
+        /// <summary>Centre of a cell in cell coordinates.</summary>
+        public static float CellCenterX(int cx) { return cx + 0.5f; }
+        public static float CellCenterY(int cy) { return cy + 0.5f; }
 
         // ---------------------------------------------------------------
-        //  Digging (cell granularity)
+        //  Digging (cell granularity: the brush removes dirt cells)
         // ---------------------------------------------------------------
 
-        /// <summary>Digs all soil cells whose centre lies within radius (tile units) of pos.</summary>
+        /// <summary>Digs all dirt cells whose centre lies within radius (cells) of pos (cell coordinates, y up).</summary>
         public int DigCircle(Vec2 pos, float radius)
         {
             if (State != SimState.Playing) return 0;
-            return DigCircleCells(pos.X * CellsPerTile, pos.Y * CellsPerTile, radius * CellsPerTile);
+            int count = DigCircleCells(pos.X, pos.Y, radius);
+            if (count > 0)
+            {
+                LastDugX = pos.X; LastDugY = pos.Y;
+                SimEvent ev = new SimEvent();
+                ev.Type = SimEventType.Dig;
+                ev.X = pos.X; ev.Y = pos.Y; ev.Value = count;
+                ev.CellX = (int)pos.X; ev.CellY = (int)pos.Y;
+                Events.Add(ev);
+            }
+            return count;
         }
 
-        /// <summary>Digs along the segment a-b (tile units) with a round brush of the given radius.</summary>
+        /// <summary>Digs along the segment a-b (cell coordinates) with a round brush of the given radius (cells).</summary>
         public int DigSegment(Vec2 a, Vec2 b, float radius)
         {
             if (State != SimState.Playing) return 0;
-            float ax = a.X * CellsPerTile, ay = a.Y * CellsPerTile;
-            float bx = b.X * CellsPerTile, by = b.Y * CellsPerTile;
-            float r = radius * CellsPerTile;
-            float dx = bx - ax, dy = by - ay;
+            float dx = b.X - a.X, dy = b.Y - a.Y;
             float dist = (float)Math.Sqrt(dx * dx + dy * dy);
-            int steps = (int)Math.Ceiling(dist / MathUtil.Max(1f, r * 0.45f));
+            int steps = (int)Math.Ceiling(dist / MathUtil.Max(0.5f, radius * 0.45f));
             if (steps < 1) steps = 1;
             int count = 0;
             for (int k = 0; k <= steps; k++)
             {
                 float t = (float)k / steps;
-                count += DigCircleCells(ax + dx * t, ay + dy * t, r);
+                count += DigCircleCells(a.X + dx * t, a.Y + dy * t, radius);
+            }
+            if (count > 0)
+            {
+                LastDugX = b.X; LastDugY = b.Y;
+                SimEvent ev = new SimEvent();
+                ev.Type = SimEventType.Dig;
+                ev.X = b.X; ev.Y = b.Y; ev.Value = count;
+                ev.CellX = (int)b.X; ev.CellY = (int)b.Y;
+                Events.Add(ev);
             }
             return count;
         }
@@ -375,13 +332,13 @@ namespace Swompi.Core
             int y0 = (int)Math.Floor(ccy - rCells), y1 = (int)Math.Ceiling(ccy + rCells);
             if (x0 < 0) x0 = 0;
             if (y0 < 0) y0 = 0;
-            if (x1 >= CellW) x1 = CellW - 1;
-            if (y1 >= CellH) y1 = CellH - 1;
+            if (x1 >= Width) x1 = Width - 1;
+            if (y1 >= Height) y1 = Height - 1;
             float r2 = rCells * rCells;
             for (int y = y0; y <= y1; y++)
             {
                 float dy = (y + 0.5f) - ccy;
-                int row = y * CellW;
+                int row = y * Width;
                 for (int x = x0; x <= x1; x++)
                 {
                     float dx = (x + 0.5f) - ccx;
@@ -389,48 +346,22 @@ namespace Swompi.Core
                     int idx = row + x;
                     if (Mat[idx] != (byte)MatId.Dirt) continue;
                     Mat[idx] = (byte)MatId.Air;
-                    TileCellDug(idx);
+                    if (flowDir[idx] != 0) flowDir[idx] = 0;
+                    DugPending++;
                     count++;
+                    if (item[idx] != 0)
+                    {
+                        item[idx] = 0;
+                        ItemsCollected++;
+                        SimEvent ev = new SimEvent();
+                        ev.Type = SimEventType.DigItem;
+                        ev.X = x + 0.5f; ev.Y = y + 0.5f;
+                        ev.CellX = x; ev.CellY = y;
+                        Events.Add(ev);
+                    }
                 }
             }
             return count;
-        }
-
-        void TileCellDug(int cellIdx)
-        {
-            int cx = cellIdx % CellW, cy = cellIdx / CellW;
-            int tx = cx / CellsPerTile, ty = cy / CellsPerTile;
-            int t = ty * Width + tx;
-            DirtLeft[t]--;
-            DugPending++;
-            LastDugX = CellToTileX(cx);
-            LastDugY = CellToTileY(cy);
-
-            if (DirtLeft[t] == 0)
-            {
-                // one event per tile that turns from soil into a dug-out tile
-                SimEvent ev = new SimEvent();
-                ev.Type = SimEventType.Dig;
-                ev.X = CellToTileX(cx);
-                ev.Y = CellToTileY(cy);
-                ev.Value = 1f;
-                ev.CellX = cx; ev.CellY = cy;
-                Events.Add(ev);
-            }
-
-            if (Base[t] == CellBase.DirtItem && !ItemTaken[t])
-            {
-                if (CellsPerTileSq - DirtLeft[t] >= ItemDigCells)
-                {
-                    ItemTaken[t] = true;
-                    ItemsCollected++;
-                    SimEvent ev2 = new SimEvent();
-                    ev2.Type = SimEventType.DigItem;
-                    ev2.X = tx + 0.5f; ev2.Y = ty + 0.5f;
-                    ev2.CellX = cx; ev2.CellY = cy;
-                    Events.Add(ev2);
-                }
-            }
         }
 
         // ---------------------------------------------------------------
@@ -439,52 +370,52 @@ namespace Swompi.Core
 
         void EmitSources()
         {
-            for (int k = 0; k < waterSourceTiles.Count; k++)
-                EmitTileSource(waterSourceTiles[k], (byte)MatId.Water, waterBudget, WaterEmitCells);
-            for (int k = 0; k < poisonSourceTiles.Count; k++)
-                EmitTileSource(poisonSourceTiles[k], (byte)MatId.Poison, poisonBudget, PoisonEmitCells);
-        }
-
-        void EmitTileSource(int tileIdx, byte mat, float[] budget, int rate)
-        {
-            float b = budget[tileIdx];
-            if (b <= 0f) return;
-            int tx = tileIdx % Width, ty = tileIdx / Width;
-            int cx0 = tx * CellsPerTile, cy0 = ty * CellsPerTile;
-            int placed = 0;
-            int rot = (Steps * 5 + tx * 3 + ty * 2) % CellsPerTile;
-            for (int cy = cy0; cy < cy0 + CellsPerTile && placed < rate && b > 0f; cy++)
+            if (sourceCells.Count == 0) return;
+            for (int k = 0; k < sourceCells.Count; k++)
             {
-                int row = cy * CellW;
-                for (int k = 0; k < CellsPerTile && placed < rate && b > 0f; k++)
+                int s = sourceCells[k];
+                float b = sourceBudget[s];
+                if (b <= 0f) continue;
+                byte sp = Special[s];
+                byte mat = sp == (byte)SpecialId.WaterSource ? (byte)MatId.Water : (byte)MatId.Poison;
+                int rate = sp == (byte)SpecialId.WaterSource ? WaterEmitPerStep : PoisonEmitPerStep;
+                int sx = s % Width, sy = s / Width;
+                int placed = 0;
+                int rot = (Steps + k * 3) & 7;
+                for (int r = 0; r < 8 && placed < rate && b > 0f; r++)
                 {
-                    int cx = cx0 + ((k + rot) % CellsPerTile);
-                    int idx = row + cx;
-                    if (Mat[idx] != (byte)MatId.Air || hard[idx] != 0) continue;
-                    Mat[idx] = mat;
+                    int dir = (r + rot) & 7;
+                    int dx = (dir == 0 || dir == 4) ? 0 : (dir < 4 ? 1 : -1);
+                    int dy = (dir == 2 || dir == 6) ? 0 : (dir < 2 || dir == 7 ? -1 : 1);
+                    if (dir == 1 || dir == 3) dy = -1;
+                    if (dir == 5 || dir == 7) dy = 1;
+                    if (dir == 0 || dir == 1 || dir == 7) dx = -1;
+                    if (dir == 3 || dir == 4 || dir == 5) dx = 1;
+                    int nx = sx + dx, ny = sy + dy;
+                    if (!InBounds(nx, ny)) continue;
+                    int ni = ny * Width + nx;
+                    if (Mat[ni] != (byte)MatId.Air || Special[ni] != 0) continue;
+                    Mat[ni] = mat;
                     placed++;
-                    b -= InvCells;
+                    b -= 1f;
                 }
+                sourceBudget[s] = b > 0f ? b : 0f;
             }
-            if (b < 0f) b = 0f;
-            budget[tileIdx] = b;
         }
 
         /// <summary>
         /// One falling-sand pass over the whole grid.  A liquid cell tries, in
         /// order: fall (up to 4 cells at once), slide diagonally, run sideways
         /// along its momentum (up to 4 cells), run against it (then it bounces).
-        /// A cell only moves once per step.  All distances are cell counts, so the
-        /// liquid's speed does not grow with the grid resolution.
+        /// A cell only moves once per step.
         /// </summary>
         void FluidPass()
         {
             const int FallMax = 4;
             const int RunMax = 4;
             Array.Clear(moved, 0, CellCount);
-            int w = CellW, h = CellH;
+            int w = Width, h = Height;
             byte[] m = Mat;
-            byte[] hb = hard;
             byte[] mv = moved;
             byte[] dr = flowDir;
             bool leftFirst = (Steps & 1) == 0;
@@ -504,14 +435,14 @@ namespace Swompi.Core
                     if (cy > 0)
                     {
                         int di = below + cx;
-                        if (m[di] == 0 && hb[di] == 0 && mv[di] == 0)
+                        if (m[di] == 0 && mv[di] == 0)
                         {
                             // fall as far as possible so the stream keeps a constant speed
                             int fy = cy - 1, fi = di;
                             for (int s = 0; s < FallMax - 1 && fy > 0; s++)
                             {
                                 int ni = fi - w;
-                                if (m[ni] != 0 || hb[ni] != 0 || mv[ni] != 0) break;
+                                if (m[ni] != 0 || mv[ni] != 0 || Special[ni] != 0) break;
                                 fi = ni; fy--;
                             }
                             m[fi] = v; m[idx] = 0; mv[fi] = 1;
@@ -525,7 +456,7 @@ namespace Swompi.Core
                         if (sx >= 0 && sx < w)
                         {
                             int t = below + sx;
-                            if (m[t] == 0 && hb[t] == 0 && mv[t] == 0) diag = t;
+                            if (m[t] == 0 && mv[t] == 0) diag = t;
                         }
                         if (diag < 0)
                         {
@@ -533,7 +464,7 @@ namespace Swompi.Core
                             if (sx >= 0 && sx < w)
                             {
                                 int t = below + sx;
-                                if (m[t] == 0 && hb[t] == 0 && mv[t] == 0) diag = t;
+                                if (m[t] == 0 && mv[t] == 0) diag = t;
                             }
                         }
                         if (diag >= 0)
@@ -560,7 +491,7 @@ namespace Swompi.Core
                             int nx2 = nx + step;
                             if (nx2 < 0 || nx2 >= w) break;
                             int ni2 = idx + (nx2 - cx);
-                            if (m[ni2] != 0 || hb[ni2] != 0 || mv[ni2] != 0) break;
+                            if (m[ni2] != 0 || mv[ni2] != 0 || Special[ni2] != 0) break;
                             nx = nx2; ni = ni2; run++;
                         }
                         if (run > 0)
@@ -574,14 +505,12 @@ namespace Swompi.Core
             }
         }
 
-        /// <summary>Clean water touching poison turns into poison (as in the tile rules).</summary>
+        /// <summary>Clean water touching poison turns into poison.</summary>
         void Contaminate()
         {
-            int w = CellW, h = CellH;
+            int w = Width, h = Height;
             byte[] m = Mat;
             int converted = 0;
-            // Mark candidates in the "moved" scratch (cleared here again) so the
-            // conversion does not chain through the freshly poisoned cells.
             Array.Clear(moved, 0, CellCount);
             byte[] mk = moved;
             for (int cy = 0; cy < h; cy++)
@@ -604,191 +533,143 @@ namespace Swompi.Core
             {
                 if (mk[i] != 0) m[i] = (byte)MatId.Poison;
             }
-            WastedWater += converted * InvCells;
+            WastedWater += (float)converted / CellsPerDrop;
         }
 
         void ProcessInteractions()
         {
-            // --- bath: swallows water (counts for the level), poison ruins the bath
-            for (int k = 0; k < bathTiles.Count; k++)
+            int w = Width;
+            // --- faucet cells swallow water (counts for the level); poison ruins the bath
+            int wIn = 0, pIn = 0;
+            float fxs = 0f, fys = 0f;
+            for (int i = 0; i < CellCount; i++)
             {
-                int t = bathTiles[k];
-                int tx = t % Width, ty = t / Width;
-                int cx0 = tx * CellsPerTile, cy0 = ty * CellsPerTile;
-                int wIn = 0, pIn = 0;
-                for (int cy = cy0; cy < cy0 + CellsPerTile; cy++)
+                if (Special[i] != (byte)SpecialId.Faucet) continue;
+                byte mm = Mat[i];
+                if (mm == (byte)MatId.Water)
                 {
-                    int row = cy * CellW;
-                    for (int cx = cx0; cx < cx0 + CellsPerTile; cx++)
-                    {
-                        int i = row + cx;
-                        byte mm = Mat[i];
-                        if (mm == (byte)MatId.Water) { Mat[i] = (byte)MatId.Air; wIn++; }
-                        else if (mm == (byte)MatId.Poison) { Mat[i] = (byte)MatId.Air; pIn++; }
-                    }
+                    Mat[i] = (byte)MatId.Air; wIn++;
+                    fxs += i % w + 0.5f; fys += i / w + 0.5f;
                 }
-                if (wIn > 0 && State == SimState.Playing)
+                else if (mm == (byte)MatId.Poison)
                 {
-                    collectedCells += wIn;
-                    TimeSinceBathWater = 0f;
-                    BathActivity += wIn * InvCells;
-                    if (wIn >= 3)
-                    {
-                        SimEvent ev = new SimEvent();
-                        ev.Type = SimEventType.WaterCollected;
-                        ev.X = tx + 0.5f; ev.Y = ty + 0.5f; ev.Value = wIn * InvCells;
-                        Events.Add(ev);
-                    }
+                    Mat[i] = (byte)MatId.Air; pIn++;
+                    fxs += i % w + 0.5f; fys += i / w + 0.5f;
                 }
-                if (pIn > 0 && State == SimState.Playing)
+            }
+            if (wIn > 0 && State == SimState.Playing)
+            {
+                collectedCells += wIn;
+                TimeSinceBathWater = 0f;
+                BathActivity += (float)wIn / CellsPerDrop;
+                LastPickX = fxs / wIn; LastPickY = fys / wIn;
+                if (wIn >= 2)
                 {
-                    bool wasUnder = BathPoison <= BathPoisonTolerance;
-                    BathPoison += pIn * InvCells;
-                    PoisonPulse = 1f;
-                    if (pIn >= 4 || (wasUnder && BathPoison > BathPoisonTolerance))
-                    {
-                        SimEvent ev = new SimEvent();
-                        ev.Type = SimEventType.PoisonInBath;
-                        ev.X = tx + 0.5f; ev.Y = ty + 0.5f; ev.Value = pIn * InvCells;
-                        Events.Add(ev);
-                    }
-                    if (BathPoison > BathPoisonTolerance) Lose(LoseReason.PoisonInBath);
+                    SimEvent ev = new SimEvent();
+                    ev.Type = SimEventType.WaterCollected;
+                    ev.X = fxs / wIn; ev.Y = fys / wIn; ev.Value = (float)wIn / CellsPerDrop;
+                    Events.Add(ev);
                 }
+            }
+            if (pIn > 0 && State == SimState.Playing)
+            {
+                bool wasUnder = BathPoison <= BathPoisonTolerance;
+                BathPoison += (float)pIn / CellsPerDrop;
+                PoisonPulse = 1f;
+                if (pIn >= 4 || (wasUnder && BathPoison > BathPoisonTolerance))
+                {
+                    SimEvent ev = new SimEvent();
+                    ev.Type = SimEventType.PoisonInBath;
+                    ev.X = fxs / (wIn + pIn); ev.Y = fys / (wIn + pIn); ev.Value = (float)pIn / CellsPerDrop;
+                    Events.Add(ev);
+                }
+                if (BathPoison > BathPoisonTolerance) Lose(LoseReason.PoisonInBath);
             }
 
             // --- drains swallow any liquid
-            for (int k = 0; k < drainTiles.Count; k++)
+            int dw = 0, dp = 0;
+            float dxs = 0f, dys = 0f;
+            for (int i = 0; i < CellCount; i++)
             {
-                int t = drainTiles[k];
-                int tx = t % Width, ty = t / Width;
-                int cx0 = tx * CellsPerTile, cy0 = ty * CellsPerTile;
-                int wIn = 0, pIn = 0;
-                for (int cy = cy0; cy < cy0 + CellsPerTile; cy++)
-                {
-                    int row = cy * CellW;
-                    for (int cx = cx0; cx < cx0 + CellsPerTile; cx++)
-                    {
-                        int i = row + cx;
-                        byte mm = Mat[i];
-                        if (mm == (byte)MatId.Water) { Mat[i] = (byte)MatId.Air; wIn++; }
-                        else if (mm == (byte)MatId.Poison) { Mat[i] = (byte)MatId.Air; pIn++; }
-                    }
-                }
-                if (wIn > 0)
-                {
-                    WastedWater += wIn * InvCells;
-                    if (wIn >= 7 && Steps % 5 == 0)
-                    {
-                        SimEvent ev = new SimEvent();
-                        ev.Type = SimEventType.DrainWater;
-                        ev.X = tx + 0.5f; ev.Y = ty + 0.5f; ev.Value = wIn * InvCells;
-                        Events.Add(ev);
-                    }
-                }
-                if (pIn > 0) DrainedPoison += pIn * InvCells;
+                if (Special[i] != (byte)SpecialId.Drain) continue;
+                byte mm = Mat[i];
+                if (mm == (byte)MatId.Water) { Mat[i] = (byte)MatId.Air; dw++; dxs += i % w + 0.5f; dys += i / w + 0.5f; }
+                else if (mm == (byte)MatId.Poison) { Mat[i] = (byte)MatId.Air; dp++; dxs += i % w + 0.5f; dys += i / w + 0.5f; }
             }
-
-            // --- ducks drink water and are ruined by poison
-            for (int k = 0; k < duckTiles.Count; k++)
+            if (dw > 0)
             {
-                int t = duckTiles[k];
-                if (DuckState[t] != 0) continue;
-                int tx = t % Width, ty = t / Width;
-                int cx0 = tx * CellsPerTile, cy0 = ty * CellsPerTile;
-                int wCells = 0, pCells = 0;
-                for (int cy = cy0; cy < cy0 + CellsPerTile; cy++)
+                WastedWater += (float)dw / CellsPerDrop;
+                if (dw >= 7 && Steps % 5 == 0)
                 {
-                    int row = cy * CellW;
-                    for (int cx = cx0; cx < cx0 + CellsPerTile; cx++)
+                    SimEvent ev = new SimEvent();
+                    ev.Type = SimEventType.DrainWater;
+                    ev.X = dxs / dw; ev.Y = dys / dw; ev.Value = (float)dw / CellsPerDrop;
+                    Events.Add(ev);
+                }
+            }
+            if (dp > 0) DrainedPoison += (float)dp / CellsPerDrop;
+
+            // --- ducks drink water from their pocket and are ruined by poison
+            for (int k = 0; k < Ducks.Count; k++)
+            {
+                Duck d = Ducks[k];
+                if (d.State != 0) continue;
+                float r = DuckPickRadius;
+                int x0 = (int)Math.Floor(d.Cx + 0.5f - r), x1 = (int)Math.Ceiling(d.Cx + 0.5f + r);
+                int y0 = (int)Math.Floor(d.Cy + 0.5f - r), y1 = (int)Math.Ceiling(d.Cy + 0.5f + r);
+                if (x0 < 0) x0 = 0; if (y0 < 0) y0 = 0;
+                if (x1 >= Width) x1 = Width - 1; if (y1 >= Height) y1 = Height - 1;
+                float ccx = d.Cx + 0.5f, ccy = d.Cy + 0.5f;
+                float r2 = r * r;
+                int wCells = 0, pCells = 0;
+                for (int yy = y0; yy <= y1; yy++)
+                {
+                    int row = yy * Width;
+                    for (int xx = x0; xx <= x1; xx++)
                     {
-                        byte mm = Mat[row + cx];
+                        float ddx = xx + 0.5f - ccx, ddy = yy + 0.5f - ccy;
+                        if (ddx * ddx + ddy * ddy > r2) continue;
+                        byte mm = Mat[row + xx];
                         if (mm == (byte)MatId.Water) wCells++;
                         else if (mm == (byte)MatId.Poison) pCells++;
                     }
                 }
                 if (pCells >= DuckRuinCells)
                 {
-                    DuckState[t] = 2;
+                    d.State = 2;
                     DucksRuined++;
                     SimEvent ev = new SimEvent();
                     ev.Type = SimEventType.DuckRuined;
-                    ev.X = tx + 0.5f; ev.Y = ty + 0.5f;
+                    ev.X = ccx; ev.Y = ccy;
                     Events.Add(ev);
                     continue;
                 }
                 if (wCells <= 0) continue;
-                int need = DuckAbsorbCells - duckDrunk[t];
-                int take = Math.Min(Math.Min(wCells, DuckDrinkCells), need);
+                int need = DuckNeedCells - (int)(d.Drink + 0.5f);
+                int take = Math.Min(Math.Min(wCells, DuckDrinkPerStep), need);
                 if (take <= 0) continue;
                 int removed = 0;
-                for (int cy = cy0; cy < cy0 + CellsPerTile && removed < take; cy++)
+                for (int yy = y0; yy <= y1 && removed < take; yy++)
                 {
-                    int row = cy * CellW;
-                    for (int cx = cx0; cx < cx0 + CellsPerTile && removed < take; cx++)
+                    int row = yy * Width;
+                    for (int xx = x0; xx <= x1 && removed < take; xx++)
                     {
-                        int i = row + cx;
-                        if (Mat[i] == (byte)MatId.Water) { Mat[i] = (byte)MatId.Air; removed++; }
+                        float ddx = xx + 0.5f - ccx, ddy = yy + 0.5f - ccy;
+                        if (ddx * ddx + ddy * ddy > r2) continue;
+                        if (Mat[row + xx] == (byte)MatId.Water) { Mat[row + xx] = (byte)MatId.Air; removed++; }
                     }
                 }
-                duckDrunk[t] += removed;
-                DuckFill[t] = duckDrunk[t] * (1f / DuckAbsorbCells);
-                if (duckDrunk[t] >= DuckAbsorbCells)
+                d.Drink += removed;
+                if (d.Drink >= DuckNeedCells)
                 {
-                    DuckFill[t] = 1f;
-                    DuckState[t] = 1;
+                    d.Drink = DuckNeedCells;
+                    d.State = 1;
                     DucksCollected++;
                     SimEvent ev = new SimEvent();
                     ev.Type = SimEventType.DuckCollected;
-                    ev.X = tx + 0.5f; ev.Y = ty + 0.5f;
+                    ev.X = ccx; ev.Y = ccy;
                     Events.Add(ev);
                 }
-            }
-
-            // --- switches: enough water on the plate flips the blocks and opens the gates
-            for (int k = 0; k < switchTiles.Count; k++)
-            {
-                int t = switchTiles[k];
-                if (switchUsed[t]) continue;
-                int tx = t % Width, ty = t / Width;
-                int cx0 = tx * CellsPerTile, cy0 = ty * CellsPerTile;
-                int wCells = 0;
-                for (int cy = cy0; cy < cy0 + CellsPerTile; cy++)
-                {
-                    int row = cy * CellW;
-                    for (int cx = cx0; cx < cx0 + CellsPerTile; cx++)
-                        if (Mat[row + cx] == (byte)MatId.Water) wCells++;
-                }
-                if (wCells < SwitchTriggerCells) continue;
-                switchUsed[t] = true;
-                SwitchesPressed++;
-                ToggleBlocksSolid = !ToggleBlocksSolid;
-                if (ToggleBlocksSolid)
-                {
-                    // blocks became solid again: remove fluid trapped inside them
-                    for (int q = 0; q < toggleTiles.Count; q++)
-                    {
-                        int tt = toggleTiles[q];
-                        int txx = tt % Width, tyy = tt / Width;
-                        int tx0 = txx * CellsPerTile, ty0 = tyy * CellsPerTile;
-                        for (int cy = ty0; cy < ty0 + CellsPerTile; cy++)
-                        {
-                            int row = cy * CellW;
-                            for (int cx = tx0; cx < tx0 + CellsPerTile; cx++)
-                            {
-                                int i = row + cx;
-                                byte mm = Mat[i];
-                                if (mm == (byte)MatId.Water) { WastedWater += InvCells; Mat[i] = (byte)MatId.Air; }
-                                else if (mm == (byte)MatId.Poison) { DrainedPoison += InvCells; Mat[i] = (byte)MatId.Air; }
-                            }
-                        }
-                    }
-                }
-                GateOpen = true;
-                RefreshHardBlocks();
-                SimEvent ev = new SimEvent();
-                ev.Type = SimEventType.SwitchOn;
-                ev.X = tx + 0.5f; ev.Y = ty + 0.5f;
-                Events.Add(ev);
             }
         }
 
@@ -837,7 +718,8 @@ namespace Swompi.Core
             }
         }
 
-        float RemainingWaterSupplyCells()
+        /// <summary>Water that can still reach the faucet: liquid in the grid + source budgets (cells).</summary>
+        public float RemainingWaterSupplyCells()
         {
             int cells = 0;
             byte[] m = Mat;
@@ -846,19 +728,23 @@ namespace Swompi.Core
                 if (m[i] == (byte)MatId.Water) cells++;
             }
             float budget = 0f;
-            for (int k = 0; k < waterSourceTiles.Count; k++) budget += waterBudget[waterSourceTiles[k]];
-            return cells + budget * CellsPerTileSq;
+            for (int k = 0; k < sourceCells.Count; k++)
+            {
+                int s = sourceCells[k];
+                if (Special[s] == (byte)SpecialId.WaterSource) budget += sourceBudget[s];
+            }
+            return cells + budget;
         }
 
-        /// <summary>Water still available: in the grid + not yet emitted by sources (tile volumes).</summary>
-        public float RemainingWaterSupply() { return RemainingWaterSupplyCells() * InvCells; }
+        /// <summary>Water still available: in the grid + not yet emitted by sources (drops).</summary>
+        public float RemainingWaterSupply() { return RemainingWaterSupplyCells() / CellsPerDrop; }
 
         public float RemainingWaterInGrid()
         {
             int cells = 0;
             byte[] m = Mat;
             for (int i = 0; i < CellCount; i++) if (m[i] == (byte)MatId.Water) cells++;
-            return cells * InvCells;
+            return (float)cells / CellsPerDrop;
         }
 
         public float RemainingPoisonInGrid()
@@ -866,25 +752,44 @@ namespace Swompi.Core
             int cells = 0;
             byte[] m = Mat;
             for (int i = 0; i < CellCount; i++) if (m[i] == (byte)MatId.Poison) cells++;
-            return cells * InvCells;
+            return (float)cells / CellsPerDrop;
         }
 
         public bool AnyWaterSourceActive()
         {
-            for (int k = 0; k < waterSourceTiles.Count; k++) if (waterBudget[waterSourceTiles[k]] > 0f) return true;
+            for (int k = 0; k < sourceCells.Count; k++)
+            {
+                int s = sourceCells[k];
+                if (Special[s] == (byte)SpecialId.WaterSource && sourceBudget[s] > 0f) return true;
+            }
             return false;
         }
 
         public bool AnyPoisonSourceActive()
         {
-            for (int k = 0; k < poisonSourceTiles.Count; k++) if (poisonBudget[poisonSourceTiles[k]] > 0f) return true;
+            for (int k = 0; k < sourceCells.Count; k++)
+            {
+                int s = sourceCells[k];
+                if (Special[s] == (byte)SpecialId.PoisonSource && sourceBudget[s] > 0f) return true;
+            }
             return false;
         }
 
-        public bool IsSwitchUsed(int x, int y)
+        /// <summary>Water/poison left in a source cell (drops), 0 when not a source.</summary>
+        public float SourceBudget(int cellIndex)
         {
-            if (!InBounds(x, y)) return false;
-            return switchUsed[y * Width + x];
+            byte sp = Special[cellIndex];
+            if (sp == (byte)SpecialId.WaterSource || sp == (byte)SpecialId.PoisonSource) return sourceBudget[cellIndex] / CellsPerDrop;
+            return 0f;
+        }
+
+        /// <summary>Count of a material in the grid (cells).</summary>
+        public int CountMat(MatId mat)
+        {
+            int n = 0;
+            byte[] m = Mat; byte v = (byte)mat;
+            for (int i = 0; i < CellCount; i++) if (m[i] == v) n++;
+            return n;
         }
 
         /// <summary>1..3 stars when the level is won, 0 otherwise.</summary>

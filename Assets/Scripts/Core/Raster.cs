@@ -114,9 +114,10 @@ namespace Swompi.Core
                 for (int x = ix0; x <= ix1; x++)
                 {
                     float px = x + 0.5f;
-                    float dx = Math.Max(Math.Max(x0 - px, px - x1), 0f);
-                    float dy = Math.Max(Math.Max(y0 - py, py - y1), 0f);
-                    float d = MathUtil.Sqrt(dx * dx + dy * dy);
+                    // signed distance to the rectangle: negative inside, positive outside
+                    float sx = Math.Max(x0 - px, px - x1);
+                    float sy = Math.Max(y0 - py, py - y1);
+                    float d = Math.Max(sx, sy);
                     float cov = MathUtil.Clamp01(0.5f - d);
                     if (cov > 0f) Blend(x, y, c, cov);
                 }
