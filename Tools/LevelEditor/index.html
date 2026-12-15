@@ -1,0 +1,889 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Конструктор уровней — Где моя вода?</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root{
+    --bg:#101a20; --panel:#18262e; --panel2:#1f323c; --line:#2c4450;
+    --ink:#d7e6ea; --dim:#8aa3ac; --accent:#27b7c9; --ok:#4bc26a; --warn:#e7b64a; --bad:#e5634d;
+    --dirt:#be7542; --rock:#7b6cad; --brick:#103b39; --air:#1b1410; --water:#19c8e6; --poison:#a04be0;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:13px/1.35 system-ui,Segoe UI,Roboto,Arial,sans-serif}
+  #app{display:flex;height:100%;min-height:0}
+  /* ---------- left tools ---------- */
+  #tools{width:232px;flex:0 0 232px;background:var(--panel);border-right:1px solid var(--line);overflow:auto;padding:10px}
+  h1{font-size:15px;margin:0 0 2px;letter-spacing:.2px}
+  .sub{color:var(--dim);font-size:11px;margin-bottom:10px}
+  .group{margin:10px 0 12px}
+  .group h2{font-size:11px;text-transform:uppercase;letter-spacing:.8px;color:var(--dim);margin:0 0 6px;font-weight:600}
+  .tools{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+  .tool{display:flex;align-items:center;gap:6px;padding:5px 7px;border:1px solid var(--line);border-radius:6px;background:var(--panel2);cursor:pointer;user-select:none}
+  .tool:hover{border-color:#3d5e6d}
+  .tool.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset;background:#20363f}
+  .sw{width:16px;height:16px;border-radius:3px;border:1px solid #0006;flex:0 0 16px}
+  .key{color:var(--dim);font-size:10px;margin-left:auto}
+  .row{display:flex;align-items:center;gap:8px;margin:6px 0}
+  .row label{flex:0 0 74px;color:var(--dim)}
+  input[type=text],input[type=number],textarea{background:#0f1a20;color:var(--ink);border:1px solid var(--line);border-radius:5px;padding:4px 6px;font:inherit;width:100%}
+  textarea{font-family:ui-monospace,Consolas,monospace;font-size:11px;resize:vertical}
+  input[type=range]{width:100%}
+  button{background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:6px 9px;font:inherit;cursor:pointer}
+  button:hover{border-color:#3d5e6d;background:#243a45}
+  button.primary{background:#1f7f8e;border-color:#2ba7b9}
+  button.primary:hover{background:#2595a6}
+  button.danger{border-color:#7a3b33}
+  button.wide{width:100%;margin-top:6px}
+  .hint{color:var(--dim);font-size:11px;margin-top:6px}
+  /* ---------- center toolbar ---------- */
+  #main{flex:1;min-width:0;display:flex;flex-direction:column}
+  #bar{display:flex;align-items:center;gap:8px;padding:8px 10px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  #bar .sep{width:1px;height:22px;background:var(--line);margin:0 2px}
+  #bar .status{margin-left:auto;color:var(--dim);font-size:12px}
+  #bar .status.ok{color:var(--ok)} #bar .status.bad{color:var(--bad)} #bar .status.warn{color:var(--warn)}
+  /* ---------- work area ---------- */
+  #work{flex:1;min-height:0;display:flex;overflow:hidden}
+  #stage{flex:1;min-width:0;overflow:auto;display:flex;align-items:flex-start;justify-content:center;padding:14px;background:#0c1419}
+  #wrap{position:relative;line-height:0;border-radius:6px;overflow:hidden;box-shadow:0 6px 30px #000a;border:1px solid #2b444f}
+  #grid{display:block;image-rendering:pixelated;cursor:crosshair;touch-action:none}
+  #side{width:270px;flex:0 0 270px;border-left:1px solid var(--line);background:var(--panel);padding:10px;overflow:auto}
+  #side h2{font-size:11px;text-transform:uppercase;letter-spacing:.8px;color:var(--dim);margin:12px 0 6px;font-weight:600}
+  #side h2:first-child{margin-top:0}
+  .mini{display:block;width:100%;image-rendering:pixelated;border:1px solid var(--line);border-radius:5px;background:#000}
+  .chip{display:inline-block;padding:1px 6px;border-radius:10px;background:var(--panel2);border:1px solid var(--line);font-size:11px;color:var(--dim);margin:2px 3px 0 0}
+  #problems{margin:6px 0 0;padding:0;list-style:none;font-size:11px}
+  #problems li{color:var(--bad);margin:2px 0}
+  #problems li.ok{color:var(--ok)}
+  details{margin-top:8px}
+  summary{cursor:pointer;color:var(--dim)}
+  .statline{display:flex;justify-content:space-between;color:var(--dim);font-size:11px;margin:2px 0}
+  .statline b{color:var(--ink);font-weight:600}
+</style>
+</head>
+<body>
+<div id="app">
+  <!-- ==================== tools ==================== -->
+  <aside id="tools">
+    <h1>Конструктор уровней</h1>
+    <div class="sub">Где моя вода? · клетки 4×4 px · поле 120×180</div>
+
+    <div class="group">
+      <h2>Кисть</h2>
+      <div class="tools" id="toolList"></div>
+      <div class="hint">Клавиши 1…0, Backspace — ластик (воздух).</div>
+    </div>
+
+    <div class="group">
+      <h2>Размер кисти</h2>
+      <div class="row"><label>радиус</label><input id="brushSize" type="range" min="0" max="14" value="0"><span id="brushSizeLbl">1</span></div>
+      <div class="row"><label>форма</label>
+        <select id="brushShape" style="flex:1;background:#0f1a20;color:var(--ink);border:1px solid var(--line);border-radius:5px;padding:3px">
+          <option value="square">квадрат</option>
+          <option value="circle">круг</option>
+          <option value="spray">распыл</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="group">
+      <h2>Частые операции</h2>
+      <button class="wide" id="btnFillAir">Заполнить поле воздухом (.)</button>
+      <button class="wide" id="btnClear">Очистить (земля)</button>
+      <button class="wide" id="btnStampCistern">Штамп: цистерна с водой</button>
+      <button class="wide" id="btnStampRoom">Штамп: комната с ванной</button>
+      <button class="wide" id="btnStampDucks">Штамп: 3 уточки столбцом</button>
+      <button class="wide" id="btnStampFaucet">Штамп: жёлоб B</button>
+    </div>
+
+    <div class="group">
+      <h2>Отмена</h2>
+      <button class="wide" id="btnUndo">Отменить (Ctrl+Z)</button>
+      <button class="wide" id="btnRedo">Повторить (Ctrl+Y)</button>
+    </div>
+  </aside>
+
+  <!-- ==================== main ==================== -->
+  <div id="main">
+    <div id="bar">
+      <button id="btnPrev" title="Ctrl+←">◀</button>
+      <strong id="lvlTitle" style="min-width:120px">—</strong>
+      <button id="btnNext" title="Ctrl+→">▶</button>
+      <span class="sep"></span>
+      <button id="btnAdd">+ Уровень</button>
+      <button id="btnDup">Дублировать</button>
+      <button id="btnDel" class="danger">Удалить</button>
+      <span class="sep"></span>
+      <button id="btnSave" class="primary">Сохранить в Levels.txt</button>
+      <button id="btnExport">Скачать .txt</button>
+      <label style="display:flex;align-items:center;gap:5px;color:var(--dim)">
+        <input type="checkbox" id="chkGrid" checked> сетка
+      </label>
+      <span class="sep"></span>
+      <span id="zoomWrap" style="display:flex;align-items:center;gap:6px;color:var(--dim)">
+        масштаб <input type="range" id="zoom" min="2" max="6" step="1" value="3" style="width:70px">
+      </span>
+      <span id="status" class="status">—</span>
+    </div>
+
+    <div id="work">
+      <div id="stage">
+        <div id="wrap"><canvas id="grid" width="120" height="180"></canvas></div>
+      </div>
+
+      <aside id="side">
+        <h2>Уровень</h2>
+        <div class="row"><label>id</label><input id="fId" type="text"></div>
+        <div class="row"><label>название</label><input id="fName" type="text"></div>
+        <div class="row"><label>подсказка</label><input id="fHint" type="text"></div>
+        <div class="row"><label>need</label><input id="fNeed" type="number" min="1" step="1"></div>
+        <div class="row"><label>par</label><input id="fPar" type="number" min="0" step="1"></div>
+        <div class="row"><label>budget</label><input id="fBudget" type="number" min="0" step="1"></div>
+        <div class="row"><label>poison</label><input id="fPoison" type="number" min="0" step="1"></div>
+        <div class="row"><label>start</label><input id="fStart" type="number" min="0" step="1"></div>
+
+        <h2>Проверка (validate)</h2>
+        <ul id="problems"></ul>
+
+        <h2>Счётчики карты</h2>
+        <div class="statline"><span>вода w</span><b id="cW">0</b></div>
+        <div class="statline"><span>яд p</span><b id="cP">0</b></div>
+        <div class="statline"><span>кирпич #</span><b id="cH">0</b></div>
+        <div class="statline"><span>скала R</span><b id="cR">0</b></div>
+        <div class="statline"><span>земля (пробел)</span><b id="cD">0</b></div>
+        <div class="statline"><span>воздух .</span><b id="cA">0</b></div>
+        <div class="statline"><span>уточки *</span><b id="cStar">0</b></div>
+        <div class="statline"><span>комната b</span><b id="cB">0</b></div>
+        <div class="statline"><span>приёмник B</span><b id="cF">0</b></div>
+        <div class="statline"><span>источники S/P</span><b id="cSrc">0</b></div>
+
+        <h2>Предпросмотр (1:4)</h2>
+        <canvas id="preview" class="mini" width="120" height="180"></canvas>
+      </aside>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+// =====================================================================
+//  Конструктор уровней для Swompi.Core (формат Assets/Resources/Levels.txt)
+//  Один самодостаточный файл: работает и как file:// (без сохранения на диск),
+//  и через Tools/LevelEditor/serve.py (тогда кнопка «Сохранить» пишет прямо в
+//  Assets/Resources/Levels.txt в репозитории).
+// =====================================================================
+
+const W = 120, H = 180;
+const TOOLS = [
+  // key, char, title, colour
+  { ch: " ", name: "земля",  col: "#be7542", key: "1" },
+  { ch: ".", name: "воздух", col: "#1b1410", key: "2" },
+  { ch: "#", name: "кирпич", col: "#17655f", key: "3" },
+  { ch: "R", name: "скала",  col: "#7b6cad", key: "4" },
+  { ch: "w", name: "вода",   col: "#19c8e6", key: "5" },
+  { ch: "p", name: "яд",     col: "#a04be0", key: "6" },
+  { ch: "*", name: "утка",   col: "#e79cb0", key: "7" },
+  { ch: "b", name: "комната",col: "#f0c45a", key: "8" },
+  { ch: "B", name: "жёлоб",  col: "#0b5f57", key: "9" },
+  { ch: "D", name: "дрейн",  col: "#6a8a99", key: "0" },
+  { ch: "S", name: "кран-источник", col: "#5fd3f2", key: "" },
+  { ch: "P", name: "яд-источник",   col: "#d08bf2", key: "" },
+  { ch: "O", name: "клад",   col: "#8a6a3a", key: "" },
+];
+const COLOR = {};
+for (const t of TOOLS) COLOR[t.ch] = t.col;
+COLOR[" "] = "#be7542";
+
+// ---------------- state ----------------
+const state = {
+  pack: [],            // [{id,name,hint,need,par,budget,poison,start,rows:[[char...]], orig}]
+  cur: 0,
+  tool: " ",
+  brush: 1,
+  shape: "square",
+  grid: true,
+  zoom: 3,
+  undo: [],
+  redo: [],
+  dirty: false,
+  server: false,
+};
+
+const $ = (id) => document.getElementById(id);
+const canvas = $("grid");
+const ctx = canvas.getContext("2d");
+const preview = $("preview");
+const pctx = preview.getContext("2d");
+
+// ---------------- pack text <-> model ----------------
+function parsePack(text) {
+  const levels = [];
+  const lines = text.replace(/\r/g, "").split("\n");
+  let cur = null, inMap = false;
+  for (const line of lines) {
+    if (inMap) {
+      const t = line.trim();
+      if (t.length > 1 && t[0] === "[" && t[t.length - 1] === "]") {
+        inMap = false;                        // next level starts: fall through below
+      } else if (!t) {
+        // blank line ends the map (the engine also stops rows at the next block)
+        if (cur.rows.length >= H) { inMap = false; }
+        continue;
+      } else {
+        // rows: keep spaces, pad to W
+        let r = line.replace(/\t/g, " ");
+        if (r.length < W) r = r + " ".repeat(W - r.length);
+        cur.rows.push(r.slice(0, W).split(""));
+        continue;
+      }
+    }
+    const t = line.trim();
+    if (!t || t[0] === "#" || t[0] === ";") continue;
+    if (t[0] === "[" && t[t.length - 1] === "]") {
+      cur = newLevel(t.slice(1, -1).trim() || ("level_" + String(levels.length + 1).padStart(2, "0")));
+      cur.rows = [];                         // parsed rows come from the map block
+      levels.push(cur);
+      inMap = false;
+      continue;
+    }
+    if (!cur) continue;
+    const ci = t.indexOf(":");
+    if (ci < 0) continue;
+    const key = t.slice(0, ci).trim().toLowerCase(), val = t.slice(ci + 1).trim();
+    if (key === "name") cur.name = val;
+    else if (key === "hint") cur.hint = val;
+    else if (key === "map") inMap = true;
+    else if (["need","par","budget","poison","start"].includes(key)) cur[key] = parseFloat(val.replace(",", ".")) || 0;
+  }
+  for (const lv of levels) normalizeRows(lv);
+  return levels;
+}
+function newLevel(id) {
+  const rows = [];
+  for (let y = 0; y < H; y++) rows.push(new Array(W).fill(" "));
+  return { id: id || ("level_" + String(state.pack.length + 1).padStart(2, "0")), name: "", hint: "",
+           need: 20, par: 40, budget: 0, poison: 0, start: 0, rows };
+}
+function normalizeRows(lv) {
+  while (lv.rows.length < H) lv.rows.push(new Array(W).fill(" "));
+  if (lv.rows.length > H) lv.rows.length = H;
+  for (let y = 0; y < H; y++) {
+    if (lv.rows[y].length < W) while (lv.rows[y].length < W) lv.rows[y].push(" ");
+    if (lv.rows[y].length > W) lv.rows[y].length = W;
+  }
+}
+function packText() {
+  // Reproduce the header of the shipped pack when the first level is level_01.
+  let out = "";
+  out += "# Level pack for the Where's My Water? remake.\n";
+  out += "# Every map character is ONE CELL of the cellular automaton (no tiles):\n";
+  out += "#   '#' brick   'R' rock   ' ' dirt   '.' air   'w' water   'p' poison\n";
+  out += "#   'B' faucet (collects water)   'b' bath room   'D' drain   'S'/'P' sources\n";
+  out += "#   '*' duck    'O' buried item\n";
+  out += "# A map is a 120 x 180 grid of 4x4 px cells = the 480x720 portrait play field.\n\n";
+  for (const lv of state.pack) {
+    out += "[" + lv.id + "]\n";
+    out += "name: " + (lv.name || "") + "\n";
+    out += "hint: " + (lv.hint || "") + "\n";
+    out += "need: " + fmtNum(lv.need) + "\n";
+    out += "par: " + fmtNum(lv.par) + "\n";
+    out += "budget: " + fmtNum(lv.budget) + "\n";
+    out += "poison: " + fmtNum(lv.poison) + "\n";
+    if (lv.start) out += "start: " + fmtNum(lv.start) + "\n";
+    out += "map:\n";
+    for (let y = 0; y < H; y++) out += lv.rows[y].join("").replace(/\s+$/, "") + "\n";
+    out += "\n";
+  }
+  return out;
+}
+function fmtNum(v) { return (Math.round(v * 100) / 100).toString(); }
+
+// ---------------- validation (mirrors LevelParser.Validate) ----------------
+function validate(lv) {
+  const probs = [];
+  let f = 0, b = 0, w = 0, src = 0, duck = 0;
+  const allowed = new Set("#R .wpbBSDSP*O".split(""));
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const ch = lv.rows[y][x];
+    if (!allowed.has(ch)) probs.push(`Неизвестный символ '${ch}' в (${x},${y})`);
+    if (ch === "B") f++; else if (ch === "b") b++; else if (ch === "w") w++;
+    else if (ch === "S") src++; else if (ch === "*") duck++;
+  }
+  if (f === 0) probs.push("Нет жёлоба-приёмника (B)");
+  if (w === 0 && src === 0) probs.push("Нет воды (w или S)");
+  if (!(lv.need > 0)) probs.push("need должно быть больше нуля");
+  if (duck > 3) probs.push("Уточек больше трёх (" + duck + ")");
+  if (b === 0) probs.push("Нет комнаты с ванной (b)");
+  return probs.slice(0, 12);
+}
+
+// ---------------- undo ----------------
+function snapshot() {
+  const lv = cur();
+  return { cur: state.cur, rows: lv.rows.map(r => r.join("")) };
+}
+function pushUndo() {
+  state.undo.push(snapshot());
+  if (state.undo.length > 60) state.undo.shift();
+  state.redo.length = 0;
+}
+function restore(s) {
+  state.cur = Math.min(s.cur, state.pack.length - 1);
+  const lv = cur();
+  for (let y = 0; y < H; y++) lv.rows[y] = s.rows[y].split("");
+  state.dirty = true;
+  refreshAll();
+}
+function undo() { if (!state.undo.length) return; state.redo.push(snapshot()); restore(state.undo.pop()); }
+function redo() { if (!state.redo.length) return; state.undo.push(snapshot()); restore(state.redo.pop()); }
+
+// ---------------- drawing ----------------
+function draw() {
+  const lv = cur();
+  const z = state.zoom;
+  const img = ctx.createImageData(W, H);
+  const d = img.data;
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const ch = lv.rows[y][x];
+      const c = COLOR[ch] || "#ff00ff";
+      const o = (y * W + x) * 4;
+      let r = parseInt(c.slice(1, 3), 16), g = parseInt(c.slice(3, 5), 16), b = parseInt(c.slice(5, 7), 16);
+      // subtle checker so bare cells are still readable
+      if (ch === " ") { const k = ((x + y) & 1) ? 0 : 6; r += k; g += k; b += k; }
+      d[o] = r; d[o + 1] = g; d[o + 2] = b; d[o + 3] = 255;
+    }
+  }
+  // put pixels scaled by nearest-neighbour through a temp canvas
+  const tmp = draw.tmp || (draw.tmp = document.createElement("canvas"));
+  tmp.width = W; tmp.height = H;
+  tmp.getContext("2d").putImageData(img, 0, 0);
+  canvas.width = W * z; canvas.height = H * z;
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(tmp, 0, 0, W * z, H * z);
+  if (state.grid && z >= 3) {
+    ctx.strokeStyle = "rgba(0,0,0,0.14)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let x = 0; x <= W; x += 10) { ctx.moveTo(x * z + .5, 0); ctx.lineTo(x * z + .5, H * z); }
+    for (let y = 0; y <= H; y += 10) { ctx.moveTo(0, y * z + .5); ctx.lineTo(W * z, y * z + .5); }
+    ctx.stroke();
+  }
+  // preview
+  preview.width = W; preview.height = H;
+  pctx.imageSmoothingEnabled = false;
+  pctx.drawImage(tmp, 0, 0);
+}
+
+// ---------------- tools UI ----------------
+function buildTools() {
+  const box = $("toolList");
+  box.innerHTML = "";
+  for (const t of TOOLS) {
+    const el = document.createElement("div");
+    el.className = "tool" + (state.tool === t.ch ? " on" : "");
+    el.innerHTML = `<span class="sw" style="background:${t.col}"></span><span>${t.name}</span><span class="key">${t.key}</span>`;
+    el.title = `«${t.ch === " " ? "пробел" : t.ch}» — ${t.name}`;
+    el.onclick = () => { state.tool = t.ch; buildTools(); };
+    box.appendChild(el);
+  }
+}
+
+// ---------------- painting ----------------
+function cellFromEvent(e) {
+  const r = canvas.getBoundingClientRect();
+  const x = Math.floor((e.clientX - r.left) / r.width * W);
+  const y = Math.floor((e.clientY - r.top) / r.height * H);
+  return [Math.max(0, Math.min(W - 1, x)), Math.max(0, Math.min(H - 1, y))];
+}
+function paintAt(cx, cy, erase) {
+  const lv = cur();
+  const ch = erase ? "." : state.tool;
+  const R = state.brush;
+  const put = (x, y) => { if (x >= 0 && y >= 0 && x < W && y < H) lv.rows[y][x] = ch; };
+  if (R <= 0) { put(cx, cy); return; }
+  if (state.shape === "square") {
+    for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++)
+      if (Math.abs(dx) + Math.abs(dy) <= R + 0.5 || state.tool === " " || state.tool === "R" || state.tool === ".")
+        put(cx + dx, cy + dy);
+  } else if (state.shape === "circle") {
+    for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
+      const d = dx * dx + dy * dy;
+      if (d <= R * R + R * 0.4) put(cx + dx, cy + dy);
+    }
+  } else { // spray: scatter with density falling off from the centre
+    for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
+      const d = Math.hypot(dx, dy);
+      if (d > R) continue;
+      if (Math.random() < (1 - d / (R + 0.5)) * 0.7 + 0.08) put(cx + dx, cy + dy);
+    }
+  }
+}
+let drawing = false, lastCell = null, strokeErase = false;
+function lineTo(cx, cy) {
+  if (!lastCell) { paintAt(cx, cy, strokeErase); lastCell = [cx, cy]; return; }
+  let [x0, y0] = lastCell;
+  const steps = Math.max(Math.abs(cx - x0), Math.abs(cy - y0));
+  for (let i = 0; i <= steps; i++) {
+    const t = steps ? i / steps : 0;
+    paintAt(Math.round(x0 + (cx - x0) * t), Math.round(y0 + (cy - y0) * t), strokeErase);
+  }
+  lastCell = [cx, cy];
+}
+canvas.addEventListener("contextmenu", e => e.preventDefault());
+canvas.addEventListener("pointerdown", (e) => {
+  e.preventDefault();
+  canvas.setPointerCapture(e.pointerId);
+  drawing = true;
+  strokeErase = (e.button === 2) || e.shiftKey;
+  pushUndo();
+  lastCell = null;
+  const [x, y] = cellFromEvent(e);
+  lineTo(x, y);
+  draw(); updateSide();
+});
+canvas.addEventListener("pointermove", (e) => {
+  if (!drawing) return;
+  const [x, y] = cellFromEvent(e);
+  lineTo(x, y);
+  draw(); updateSide();
+});
+function endStroke() { if (drawing) { drawing = false; lastCell = null; state.dirty = true; refreshStatus(); } }
+canvas.addEventListener("pointerup", endStroke);
+canvas.addEventListener("pointercancel", endStroke);
+window.addEventListener("pointerup", endStroke);
+
+// ---------------- stamps ----------------
+function stampCistern() {
+  const lv = cur();
+  // brick chamber 34..92 x 0..14 with water rows 14..33 narrowing like the shipped 1-1
+  pushUndo();
+  const put = (x, y, c) => { if (x >= 0 && x < W && y >= 0 && y < H) lv.rows[y][x] = c; };
+  for (let y = 0; y <= 13; y++) for (let x = 33; x <= 91; x++) put(x, y, "#");
+  for (let y = 14; y <= 33; y++) {
+    const half = Math.round(Math.sqrt(Math.max(0, 1 - Math.pow((y - 14) / 20, 1.5))) * 24);
+    for (let x = 57 - half; x <= 57 + half; x++) {
+      if (y <= 27 || Math.abs(x - 57) <= half) put(x, y, y <= 27 ? "w" : (y <= 31 && Math.abs(x - 57) <= half - 2 ? "w" : "w"));
+    }
+  }
+  state.dirty = true; refreshAll();
+}
+function stampRoom() {
+  const lv = cur();
+  pushUndo();
+  const put = (x, y, c) => { if (x >= 0 && x < W && y >= 0 && y < H) lv.rows[y][x] = c; };
+  const cx = 60, cy = 149, R = 25.5;
+  for (let y = cy - 26; y <= cy + 26; y++) for (let x = cx - 26; x <= cx + 26; x++) {
+    if ((x - cx) * (x - cx) + (y - cy) * (y - cy) <= R * R) { put(x, y, "b"); put(x, y - 1, "b"); }
+  }
+  state.dirty = true; refreshAll();
+}
+function stampDucks() {
+  const lv = cur();
+  pushUndo();
+  for (const y of [46, 66, 84]) { lv.rows[y][61] = "*"; }
+  state.dirty = true; refreshAll();
+}
+function stampFaucet() {
+  const lv = cur();
+  pushUndo();
+  for (let y = 94; y <= 111; y++) {
+    const x0 = y < 96 ? 57 : (y < 97 ? 55 : 53);
+    const x1 = y < 96 ? 67 : (y < 97 ? 70 : 73);
+    for (let x = x0; x <= x1; x++) lv.rows[y][x] = "B";
+  }
+  state.dirty = true; refreshAll();
+}
+
+// ---------------- side panel ----------------
+function cur() { return state.pack[state.cur]; }
+
+let sideT = null;
+function updateSide() {
+  if (sideT) return;
+  sideT = setTimeout(() => { sideT = null; updateSideNow(); }, 120);
+}
+function updateSideNow() {
+  const lv = cur();
+  if (!lv) return;
+  // problems
+  const probs = validate(lv);
+  const ul = $("problems");
+  ul.innerHTML = probs.length ? probs.map(p => `<li>${escapeHtml(p)}</li>`).join("")
+    : `<li class="ok">Всё в порядке — уровень пройдёт validate</li>`;
+  // counters
+  let cw = 0, cp = 0, ch = 0, cr = 0, cd = 0, ca = 0, cs = 0, cb = 0, cf = 0, csrc = 0;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const c = lv.rows[y][x];
+    if (c === "w") cw++; else if (c === "p") cp++; else if (c === "#") ch++; else if (c === "R") cr++;
+    else if (c === " ") cd++; else if (c === ".") ca++; else if (c === "*") cs++; else if (c === "b") cb++;
+    else if (c === "B") cf++; else if (c === "S" || c === "P") csrc++;
+  }
+  $("cW").textContent = cw; $("cP").textContent = cp; $("cH").textContent = ch; $("cR").textContent = cr;
+  $("cD").textContent = cd; $("cA").textContent = ca; $("cStar").textContent = cs; $("cB").textContent = cb;
+  $("cF").textContent = cf; $("cSrc").textContent = csrc;
+  refreshStatus();
+}
+function escapeHtml(s) { return s.replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c])); }
+function refreshStatus() {
+  const lv = cur(); if (!lv) return;
+  $("lvlTitle").textContent = `${state.cur + 1}/${state.pack.length} · ${lv.id}`;
+  const st = $("status");
+  const probs = validate(lv);
+  if (probs.length) { st.className = "status bad"; st.textContent = `⚠ ${probs.length} замечан.`; }
+  else { st.className = "status ok"; st.textContent = state.dirty ? "● есть несохранённые правки" : (state.server ? "✓ сохранено в Levels.txt" : "✓ ок"); }
+  if (!state.server && state.dirty) { st.className = "status warn"; st.textContent = "● есть правки (сервер не запущен — только скачать .txt)"; }
+}
+function fillFields() {
+  const lv = cur();
+  $("fId").value = lv.id; $("fName").value = lv.name || ""; $("fHint").value = lv.hint || "";
+  $("fNeed").value = lv.need; $("fPar").value = lv.par; $("fBudget").value = lv.budget;
+  $("fPoison").value = lv.poison; $("fStart").value = lv.start || 0;
+  $("lvlTitle").textContent = `${state.cur + 1}/${state.pack.length} · ${lv.id}`;
+}
+function bindFields() {
+  const bind = (id, key, num) => $(id).addEventListener("input", () => {
+    const lv = cur(); if (!lv) return;
+    lv[key] = num ? (parseFloat($(id).value) || 0) : $(id).value;
+    state.dirty = true; refreshStatus(); updateSide();
+    $("lvlTitle").textContent = `${state.cur + 1}/${state.pack.length} · ${lv.id}`;
+  });
+  bind("fId", "id"); bind("fName", "name"); bind("fHint", "hint");
+  bind("fNeed", "need", true); bind("fPar", "par", true); bind("fBudget", "budget", true);
+  bind("fPoison", "poison", true); bind("fStart", "start", true);
+}
+
+// ---------------- level switching / pack management ----------------
+function switchLevel(i) {
+  if (i < 0 || i >= state.pack.length) return;
+  state.cur = i;
+  state.undo.length = 0; state.redo.length = 0;
+  fillFields(); draw(); updateSideNow();
+}
+function refreshAll() { fillFields(); draw(); updateSideNow(); }
+
+// ---------------- server / file io ----------------
+async function tryPing() {
+  try {
+    const r = await fetch("/api/ping", { cache: "no-store" });
+    if (r.ok) { state.server = true; return true; }
+  } catch (e) { }
+  state.server = false;
+  return false;
+}
+async function loadInitial() {
+  // Prefer the live file through the server (no cache); fall back to embedded pack.
+  try {
+    const r = await fetch("/Assets/Resources/Levels.txt", { cache: "no-store" });
+    if (r.ok) {
+      const text = await r.text();
+      if (text.includes("[level_")) { state.pack = parsePack(text); return; }
+    }
+  } catch (e) { }
+  state.pack = parsePack(EMBEDDED_PACK);
+}
+async function saveToServer() {
+  const text = packText();
+  const st = $("status");
+  if (state.server) {
+    try {
+      const r = await fetch("/api/save-levels", { method: "POST", headers: { "Content-Type": "text/plain; charset=utf-8" }, body: text });
+      const j = await r.json();
+      if (j.ok) {
+        state.dirty = false;
+        st.className = j.problems && j.problems.length ? "status warn" : "status ok";
+        st.textContent = j.problems && j.problems.length ? `сохранено; validate: ${j.problems.length} замечаний` : "✓ сохранено в Assets/Resources/Levels.txt";
+        updateSideNow();
+        return;
+      }
+      st.className = "status bad"; st.textContent = j.error || "ошибка сохранения";
+      return;
+    } catch (e) { state.server = false; }
+  }
+  // file mode: download
+  downloadTxt();
+  st.className = "status warn"; st.textContent = "сервер не запущен — файл скачан; положите его в Assets/Resources/Levels.txt";
+}
+function downloadTxt() {
+  const text = packText();
+  const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "Levels.txt";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  state.dirty = false;
+}
+
+// ---------------- keyboard ----------------
+window.addEventListener("keydown", (e) => {
+  const tag = (e.target && e.target.tagName) || "";
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") { e.preventDefault(); redo(); return; }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); saveToServer(); return; }
+  if ((e.ctrlKey || e.metaKey) && e.key === "ArrowLeft") { e.preventDefault(); switchLevel(state.cur - 1); return; }
+  if ((e.ctrlKey || e.metaKey) && e.key === "ArrowRight") { e.preventDefault(); switchLevel(state.cur + 1); return; }
+  if (e.key === "Backspace" || e.key === "Delete") { e.preventDefault(); state.tool = "."; buildTools(); return; }
+  if (e.key === "[") { state.brush = Math.max(0, state.brush - 1); syncBrush(); return; }
+  if (e.key === "]") { state.brush = Math.min(14, state.brush + 1); syncBrush(); return; }
+  const t = TOOLS.find(t => t.key && t.key === e.key);
+  if (t) { state.tool = t.ch; buildTools(); }
+});
+function syncBrush() { $("brushSize").value = state.brush; $("brushSizeLbl").textContent = state.brush * 2 + 1; }
+
+// ---------------- wiring ----------------
+function boot() {
+  buildTools();
+  $("brushSize").addEventListener("input", () => { state.brush = +$("brushSize").value; syncBrush(); });
+  $("brushShape").addEventListener("change", () => { state.shape = $("brushShape").value; });
+  $("chkGrid").addEventListener("change", () => { state.grid = $("chkGrid").checked; draw(); });
+  $("zoom").addEventListener("change", () => { state.zoom = +$("zoom").value; draw(); });
+  $("btnUndo").onclick = undo;
+  $("btnRedo").onclick = redo;
+  $("btnPrev").onclick = () => switchLevel(state.cur - 1);
+  $("btnNext").onclick = () => switchLevel(state.cur + 1);
+  $("btnAdd").onclick = () => {
+    const id = "level_" + String(state.pack.length + 1).padStart(2, "0");
+    state.pack.push(newLevel(id));
+    state.pack[state.pack.length - 1].name = "Новый уровень";
+    state.dirty = true;
+    switchLevel(state.pack.length - 1);
+  };
+  $("btnDup").onclick = () => {
+    const src = cur();
+    const copy = JSON.parse(JSON.stringify(src));
+    copy.id = src.id + "_copy";
+    state.pack.splice(state.cur + 1, 0, copy);
+    state.dirty = true;
+    switchLevel(state.cur + 1);
+  };
+  $("btnDel").onclick = () => {
+    if (state.pack.length <= 1) { alert("Нельзя удалить последний уровень"); return; }
+    if (!confirm("Удалить уровень «" + cur().id + "»?")) return;
+    state.pack.splice(state.cur, 1);
+    state.cur = Math.max(0, state.cur - 1);
+    state.dirty = true; refreshAll();
+  };
+  $("btnSave").onclick = saveToServer;
+  $("btnExport").onclick = downloadTxt;
+  $("btnFillAir").onclick = () => { pushUndo(); const lv = cur(); lv.rows.forEach(r => r.fill(".")); state.dirty = true; refreshAll(); };
+  $("btnClear").onclick = () => { pushUndo(); const lv = cur(); lv.rows.forEach(r => r.fill(" ")); state.dirty = true; refreshAll(); };
+  $("btnStampCistern").onclick = stampCistern;
+  $("btnStampRoom").onclick = stampRoom;
+  $("btnStampDucks").onclick = stampDucks;
+  $("btnStampFaucet").onclick = stampFaucet;
+  bindFields();
+  syncBrush();
+
+  tryPing().then(() => loadInitial()).then(() => {
+    if (!state.pack.length) state.pack = [newLevel("level_01")];
+    state.cur = 0;
+    fillFields(); draw(); updateSideNow();
+    refreshStatus();
+  });
+}
+
+// Embedded fallback copy of the shipped pack (used when opened as file:// and the fetch fails).
+const EMBEDDED_PACK = `# Level pack for the Where's My Water? remake.
+# Every map character is ONE CELL of the cellular automaton (no tiles):
+#   '#' brick   'R' rock   ' ' dirt   '.' air   'w' water   'p' poison
+#   'B' faucet (collects water)   'b' bath room   'D' drain   'S'/'P' sources
+#   '*' duck    'O' buried item
+# A map is a 120 x 180 grid of 4x4 px cells = the 480x720 portrait play field.
+
+[level_01]
+name: Первые капли
+hint: Режь землю свайпом!
+need: 20
+par: 40
+budget: 0
+poison: 0
+map:
+                                 ###########################################################                            
+                                 ###########################################################                            
+                                 ###########################################################                            
+                                 ###########################################################                            
+                                 ###########################################################                            
+                                 ###########################################################                            
+                                 ###########################################################                            
+                                 ###########################################################                            
+                                 ###########################################################                            
+                                 ###########################################################                            
+                                 ###########################################################                            
+                                 ##########################################################                             
+                                 #########################################################                              
+                                 ######################################################                                 
+                                 ##wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww####                                 
+                                   wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww                                     
+                                    wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww                                     
+                                    wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww                                     
+                                     wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww                                     
+                                      wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww                                      
+                                      wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww                                      
+                                       wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww                                       
+                                        wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww                                         
+                                        wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww                                         
+                                         wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww                                          
+                                          wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww                                           
+                                          wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww                                            
+                                           wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww                                             
+                                               wwwwwwwwwwwwwwwwwwwwwwwwwww                                              
+                                                  wwwwwwwwwwwwwwwwwwwwwww                                               
+                                                      wwwwwwwwwwwwwwwwww                                                
+                                                         wwwwwwwwwwww                                                   
+                                                            wwwwww                                                      
+                                                              ww                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                             .                                                          
+                                                            ...                                                         
+                                                           .....                                                        
+                                                          .......                                                       
+                                                         .........                                                      
+                                                        ...........                                                     
+                                                       ......*......                                                    
+                                                        ...........                                                     
+                                                         .........                                                      
+                                                          .......                                                       
+                                                           .....                                                        
+                                                            ...                                                         
+                                                             .                                                          
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                             .                                                          
+                                                            ...                                                         
+                                                           .....                                                        
+RR                                                        .......                                                     RR
+RRR                                                      .........                                                   RRR
+RRR                                                     ...........                                                 RRRR
+RRR                                                    ......*......                                                RRRR
+RRR                                                     ...........                                                 RRRR
+RRR                                                      .........                                                 RRRRR
+RRR                                                       .......                                               RRRRRRRR
+RRR                                                        .....                                               RRRRRRRRR
+RRR                                                         ...                                                RRRRRRRRR
+RRRRRRRRRRRR                                                 .                                                 RRRRRRRRR
+RRRRRRRRRRRRR                                                                                                  RRRRRRRRR
+RRRRRRRRRRRRR                                                                                                 RRRRRRRRRR
+RRRRRRRRRRRRRRRR                                                                                             RRRRRRRRRRR
+RRRRRRRRRRRRRRRRR                                                                                        RRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRR                                                                                      RRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRR                                           .                                         RRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRR                                          ...           RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRR                                         .....          RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRR                                       .......         RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRR                                     .........        RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRR                                ...........       RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRR                              ......*......      RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRR                              ...........       RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRR                               .........        RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRR                                .......         RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRR                                 .....          RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRR                                 ...           RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR                              .            RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR                                          RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR                                         RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR                                         RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR                           BBBBBBBBBBB   RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR                           BBBBBBBBBBB   RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR                        BBBBBBBBBBBBBB RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR                      BBBBBBBBBBBBBBBBBRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR                  BBBBBBBBBBBBBBBBBRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR                 BBBBBBBBBBBBBBBBBRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR                BBBBBBBBBBBBBBBBBRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR                BBBBBBBBBBBBBBBBBRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR                BBBBBBBBBBBBBBBBBRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR                BBBBBBBBBBBBBBBBBRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR               BBBBBBBBBBBBBBBBBRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR           BBBBBBBBBBBBBBBBBRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR          BBBBBBBBBBBBBBBBBRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR         BBBBBBBBBBBBBBBBBRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR        BBBBBBBBBBBBBBBBBRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR       BBBBBBBBBBBBBBBBBRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRBBBBBBBBBBBBBBBBBRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRBBBBBBBBBBBBBBBBBRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRbbbbbRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRbbbbbbbbbbbbbbbRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRbbbbbbbbbbbbbbbbbbbbbRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRbbbbbbbbbbbbbbbbbbbbbbbbbRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRbbbbbbbbbbbbbbbbbbbbbbbbbbbbRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR bbbbbbbbbbbbbbbbbbbbbbbbbbb  RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR  bbbbbbbbbbbbbbbbbbbbbbb   RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR    bbbbbbbbbbbbbbbbbb   RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR    bbbbbbbbbbb     RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR RR          RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR    RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+`;
+
+boot();
+</script>
+</body>
+</html>
