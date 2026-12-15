@@ -120,60 +120,122 @@ namespace Swompi.Core
         //  Pink rubber duck (the original game's collectible)
         // ------------------------------------------------------------------
 
-        /// <summary>Draws the pink rubber duck of the original game. size = overall width in pixels.</summary>
+        /// <summary>
+        /// Draws the pink rubber duck of the original game, facing LEFT: a curled head with a
+        /// ring eye, a feather curl on the beak side, a rounded breast and a heart-shaped wing.
+        /// size = overall width in pixels.  palette: #d59093 body, #e1bf9c light, #8e4a5e dark,
+        /// #4a2038 outline (traced from the 1-1 artwork).
+        /// </summary>
         public static void DrawPinkDuck(Canvas c, float cx, float cy, float size, float fill01, float time, float alpha = 1f)
         {
-            float s = size / 52f;
-            float y = cy;
-            Rgba body = Theme.PinkDuck;
-            Rgba light = Theme.PinkDuckLight;
-            Rgba dark = Theme.PinkDuckDark;
-            Rgba outline = Theme.PinkDuckOutline;
-            if (fill01 >= 0.999f)
-            {
-                body = Rgba.Lerp(Theme.PinkDuck, new Rgba(0.75f, 0.95f, 1f), 0.22f);
-            }
-            if (alpha < 1f)
-            {
-                body.A *= alpha; light.A *= alpha; dark.A *= alpha; outline.A *= alpha;
-            }
-            // tail
-            Vec2[] tail = { new Vec2(cx - 12f * s, y + 4f * s), new Vec2(cx - 27f * s, y - 6f * s), new Vec2(cx - 15f * s, y + 12f * s) };
-            c.FillPolygon(tail, outline);
-            Vec2[] tail2 = { new Vec2(cx - 12f * s, y + 5f * s), new Vec2(cx - 23f * s, y - 3f * s), new Vec2(cx - 15f * s, y + 10f * s) };
-            c.FillPolygon(tail2, body);
-            // body
-            c.FillEllipse(cx, y + 7f * s, 22.5f * s, 16.5f * s, outline);
-            c.FillEllipseGradient(cx, y + 7f * s, 20.5f * s, 14.5f * s, body, dark);
-            // belly oval ring (wing shape of the original duck)
-            c.FillEllipse(cx - 1f * s, y + 10f * s, 12.5f * s, 8.5f * s, new Rgba(dark.R, dark.G, dark.B, 0.55f * alpha));
-            c.FillEllipse(cx - 1f * s, y + 9.5f * s, 10.5f * s, 6.8f * s, new Rgba(light.R, light.G, light.B, 0.9f * alpha));
-            c.FillEllipse(cx - 3f * s, y + 9f * s, 6.5f * s, 3.8f * s, new Rgba(1f, 1f, 1f, 0.35f * alpha));
-            // head
-            float hx = cx + 8f * s, hy = y - 11f * s;
-            c.FillCircle(hx, hy, 12.5f * s, outline);
-            c.FillCircle(hx, hy, 11f * s, dark);
-            c.FillCircle(hx, hy - 1.2f * s, 10.4f * s, body);
-            // beak
-            c.FillEllipse(hx + 11.5f * s, hy + 2f * s, 8.5f * s, 4.8f * s, outline);
-            c.FillEllipse(hx + 11.5f * s, hy + 1.6f * s, 7.4f * s, 3.7f * s, new Rgba(0.78f, 0.36f, 0.46f, alpha));
-            // eye (rings)
-            c.FillCircle(hx + 3f * s, hy - 2.4f * s, 6.4f * s, new Rgba(light.R, light.G, light.B, alpha));
-            c.FillCircle(hx + 3.6f * s, hy - 2.2f * s, 3.9f * s, new Rgba(0.30f, 0.09f, 0.16f, alpha));
-            c.FillCircle(hx + 4.6f * s, hy - 3.4f * s, 1.5f * s, new Rgba(1f, 1f, 1f, 0.95f * alpha));
+            float s = size / 56f;
+            Rgba body = new Rgba(0.855f, 0.565f, 0.600f);      // #da9099
+            Rgba light = new Rgba(0.953f, 0.784f, 0.796f);     // #f3c8cb
+            Rgba dark = new Rgba(0.596f, 0.322f, 0.404f);      // #985267
+            Rgba outline = new Rgba(0.310f, 0.125f, 0.231f);   // #4f203b
+            if (fill01 >= 0.999f) body = Rgba.Lerp(body, new Rgba(0.80f, 0.93f, 1f), 0.18f);
+            PaintDuck(c, cx, cy, s, body, light, dark, outline, alpha, true);
             if (fill01 >= 0.999f)
             {
                 float tw = 0.5f + 0.5f * MathUtil.Sin(time * 5f + cx * 0.1f);
-                c.FillGlow(hx + 6f * s, hy - 8f * s, 10f * s, new Rgba(1f, 1f, 0.85f, 0.35f * tw * alpha), 1.5f);
-                DrawSparkle(c, hx + 8f * s, hy - 10f * s, 4.5f * s * (0.6f + 0.4f * tw), new Rgba(1f, 1f, 1f, 0.9f * alpha));
+                c.FillGlow(cx - 6f * s, cy - 22f * s, 10f * s, new Rgba(1f, 1f, 0.85f, 0.35f * tw * alpha), 1.5f);
+                DrawSparkle(c, cx - 8f * s, cy - 24f * s, 4.5f * s * (0.6f + 0.4f * tw), new Rgba(1f, 1f, 1f, 0.9f * alpha));
             }
             if (fill01 > 0.01f && fill01 < 0.999f)
             {
-                // rising water inside the belly
+                // water rising inside the belly
                 float lvl = MathUtil.Clamp01(fill01);
-                float top = y + 17f * s - 17f * s * lvl;
-                c.FillRect(cx - 9f * s, top, cx + 7f * s, y + 17.5f * s, new Rgba(0.45f, 0.9f, 1f, 0.5f * alpha));
+                float y = cy;
+                float top = y + 19f * s - 18f * s * lvl;
+                c.FillEllipse(cx + 2f * s, (top + y + 18f * s) * 0.5f, 10f * s, (y + 18f * s - top) * 0.5f, new Rgba(0.45f, 0.9f, 1f, 0.5f * alpha));
             }
+        }
+
+        /// <summary>Small outlined duck for the HUD counter (the original draws tiny line-art ducks).</summary>
+        public static void DrawHudDuck(Canvas c, float cx, float cy, float width, float alpha, int state)
+        {
+            float s = width / 56f;
+            Rgba body, light, dark, outline;
+            if (state == 0)      // waiting: soft mauve pink
+            {
+                body = new Rgba(0.855f, 0.612f, 0.663f);
+                light = new Rgba(0.933f, 0.765f, 0.800f);
+                dark = new Rgba(0.643f, 0.365f, 0.443f);
+                outline = new Rgba(0.341f, 0.129f, 0.239f);
+            }
+            else if (state == 1) // rescued: bright pink
+            {
+                body = new Rgba(0.945f, 0.647f, 0.702f);
+                light = new Rgba(1f, 0.816f, 0.843f);
+                dark = new Rgba(0.694f, 0.373f, 0.463f);
+                outline = new Rgba(0.361f, 0.122f, 0.235f);
+            }
+            else                 // ruined: grey lock
+            {
+                body = new Rgba(0.55f, 0.50f, 0.56f);
+                light = new Rgba(0.72f, 0.68f, 0.74f);
+                dark = new Rgba(0.38f, 0.33f, 0.40f);
+                outline = new Rgba(0.22f, 0.16f, 0.26f);
+            }
+            PaintDuck(c, cx, cy, s, body, light, dark, outline, alpha, false);
+        }
+
+        /// <summary>Shared duck painter (in units of s = width / 56, facing left).</summary>
+        static void PaintDuck(Canvas c, float cx, float cy, float s, Rgba body, Rgba light, Rgba dark, Rgba outline, float alpha, bool detail)
+        {
+            float y = cy;
+            if (alpha < 1f) { body.A *= alpha; light.A *= alpha; dark.A *= alpha; outline.A *= alpha; }
+            Rgba bodyA = body, lightA = light, darkA = dark, outA = outline;
+
+            // tail nub (upper right, behind the body)
+            c.FillCircle(cx + 19f * s, y - 5f * s, 8f * s, outA);
+            c.FillCircle(cx + 18.5f * s, y - 5f * s, 6f * s, bodyA);
+            // body: big rounded bottom-left mass
+            c.FillEllipse(cx - 1f * s, y + 9f * s, 23f * s, 18.5f * s, outA);
+            c.FillEllipseGradient(cx - 1f * s, y + 9f * s, 20.8f * s, 16.3f * s, bodyA, darkA);
+            // breast: light pink highlight on the lower-left
+            c.FillEllipse(cx - 6f * s, y + 12f * s, 13f * s, 10f * s, new Rgba(lightA.R, lightA.G, lightA.B, 0.75f * alpha));
+            // heart-shaped wing outline (drawn with a thick stroke, then a light fill)
+            DrawHeartWing(c, cx + 2f * s, y + 8f * s, 13f * s, outA, 4.6f * s);
+            DrawHeartWing(c, cx + 2f * s, y + 8.5f * s, 11.2f * s, new Rgba(MathUtil.Min(1f, lightA.R + 0.03f), MathUtil.Min(1f, lightA.G + 0.02f), MathUtil.Min(1f, lightA.B + 0.02f), alpha), 3.0f * s);
+            if (detail)
+            {
+                // soft shadow inside the wing
+                c.FillEllipse(cx + 3f * s, y + 9.5f * s, 5.5f * s, 4.5f * s, new Rgba(darkA.R, darkA.G, darkA.B, 0.30f * alpha));
+            }
+            // head: round, upper-left, tilted down like it is looking at the water
+            float hx = cx - 4f * s, hy = y - 12f * s;
+            c.FillCircle(hx, hy, 14f * s, outA);
+            c.FillCircle(hx, hy, 12f * s, bodyA);
+            c.FillCircle(hx - 2f * s, hy - 2f * s, 8.5f * s, new Rgba(lightA.R, lightA.G, lightA.B, 0.85f * alpha));
+            // ring eye
+            c.FillCircle(hx - 1.5f * s, hy - 0.5f * s, 6.4f * s, darkA);
+            c.FillCircle(hx - 1.5f * s, hy - 0.5f * s, 4.6f * s, lightA);
+            c.FillCircle(hx - 2.2f * s, hy - 0.5f * s, 2.0f * s, outA);
+            if (detail)
+            {
+                c.FillCircle(hx - 2.7f * s, hy - 1.1f * s, 0.7f * s, new Rgba(1f, 1f, 1f, 0.9f * alpha));
+            }
+            // beak: flat pink bill pointing left, with a little curl above it
+            c.FillEllipse(hx - 14f * s, hy + 5f * s, 9.5f * s, 5.2f * s, outA);
+            c.FillEllipse(hx - 14.5f * s, hy + 4.4f * s, 8f * s, 3.8f * s, new Rgba(darkA.R + 0.14f, darkA.G + 0.08f, darkA.B + 0.07f, alpha));
+            c.FillEllipse(hx - 17f * s, hy - 2.5f * s, 4.2f * s, 3.4f * s, outA);
+            c.FillEllipse(hx - 17.5f * s, hy - 2.5f * s, 2.8f * s, 2.1f * s, bodyA);
+        }
+
+        static void DrawHeartWing(Canvas c, float cx, float cy, float r, Rgba col, float w)
+        {
+            // a heart-like "wing" outline: two lobes on top, a rounded point at the bottom
+            Vec2[] pts = new Vec2[26];
+            for (int i = 0; i < 26; i++)
+            {
+                float t = i / 25f * MathUtil.Pi * 2f;
+                // heart curve
+                float hx = 16f * MathUtil.Sin(t) * MathUtil.Sin(t) * MathUtil.Sin(t);
+                float hy = -(13f * MathUtil.Cos(t) - 5f * MathUtil.Cos(2f * t) - 2f * MathUtil.Cos(3f * t) - MathUtil.Cos(4f * t));
+                pts[i] = new Vec2(cx + hx / 16f * r, cy + hy / 16f * r);
+            }
+            c.StrokePolyline(pts, w, col, true);
         }
 
         public static void DrawSparkle(Canvas c, float cx, float cy, float r, Rgba col)

@@ -1,8 +1,9 @@
 // Scenery for the cellular-automaton world: the portrait field (one map character
 // = one cell, 4 px each, 480x720 inside the 1280x720 virtual screen) is painted
-// from the cell grid itself.  Nothing here knows about tiles: dirt, rock, brick,
-// water/poison basins are continuous raster shapes, and every decoration is
-// clipped by per-material masks taken from the cell grid (not from colours).
+// from the cell grid itself.  Nothing here knows about tiles: dirt, rock, brick are
+// continuous raster shapes, and every decoration is clipped by per-material masks
+// taken from the cell grid (not from colours).  Palette and shapes are traced from
+// the original 1-1 artwork.
 using System;
 using System.Collections.Generic;
 
@@ -10,21 +11,36 @@ namespace Swompi.Core
 {
     public static class Scenery
     {
-        // Measured level-1 palette (from the reference art); other levels fall back to Theme.
-        static readonly Rgba DirtBase = new Rgba(0.713f, 0.420f, 0.216f);
-        static readonly Rgba DirtDeep = new Rgba(0.686f, 0.400f, 0.200f);
-        static readonly Rgba DirtDood = new Rgba(0.600f, 0.340f, 0.160f);
-        static readonly Rgba DirtCream = new Rgba(0.945f, 0.800f, 0.500f);
-        static readonly Rgba Crev = new Rgba(0.575f, 0.318f, 0.148f);
-        static readonly Rgba RockCol = new Rgba(0.482f, 0.424f, 0.682f);
-        static readonly Rgba RockLow = new Rgba(0.388f, 0.333f, 0.576f);
-        static readonly Rgba RockRim = new Rgba(0.71f, 0.66f, 0.88f);
-        static readonly Rgba RockLine = new Rgba(0.24f, 0.17f, 0.43f);
-        static readonly Rgba CisBase = new Rgba(0.075f, 0.25f, 0.245f);
-        static readonly Rgba CisDark = new Rgba(0.02f, 0.13f, 0.135f);
-        static readonly Rgba CisLight = new Rgba(0.15f, 0.37f, 0.36f);
+        // ---- measured 1-1 palette (field pixels = orig * 1.5) -------------------------
+        static readonly Rgba DirtLight = new Rgba(0.745f, 0.459f, 0.259f);   // #be7542
+        static readonly Rgba DirtDark = new Rgba(0.710f, 0.408f, 0.192f);    // #b56831
+        static readonly Rgba DirtLow = new Rgba(0.667f, 0.380f, 0.172f);     // #aa612c
+        static readonly Rgba DirtDoodle = new Rgba(0.620f, 0.345f, 0.155f);  // #9e5827
+        static readonly Rgba DirtCream = new Rgba(0.957f, 0.812f, 0.588f);   // #f4cfa0
+        static readonly Rgba RockBase = new Rgba(0.482f, 0.424f, 0.678f);    // #7b6cad
+        static readonly Rgba RockDeep = new Rgba(0.388f, 0.333f, 0.576f);    // #635593
+        static readonly Rgba RockBevel = new Rgba(0.647f, 0.612f, 0.788f);   // #a59cc9
+        static readonly Rgba RockLine = new Rgba(0.227f, 0.161f, 0.416f);    // #3a296a
+        static readonly Rgba CraterDark = new Rgba(0.384f, 0.329f, 0.560f);  // #62548f
+        static readonly Rgba CraterLight = new Rgba(0.616f, 0.580f, 0.816f); // #9d94d0
+        static readonly Rgba BrickBase = new Rgba(0.063f, 0.231f, 0.224f);   // #103b39
+        static readonly Rgba BrickDark = new Rgba(0.031f, 0.165f, 0.165f);   // #082a2a
+        static readonly Rgba BrickLight = new Rgba(0.114f, 0.333f, 0.310f);  // #1d554f
+        static readonly Rgba BrickMortar = new Rgba(0.016f, 0.110f, 0.110f); // #041c1c
         static readonly Rgba Cav1 = new Rgba(0.085f, 0.065f, 0.06f);
         static readonly Rgba Cav2 = new Rgba(0.045f, 0.035f, 0.03f);
+        // plumbing
+        static readonly Rgba PipeBody = new Rgba(0.498f, 0.639f, 0.678f);
+        static readonly Rgba PipeHi = new Rgba(0.725f, 0.851f, 0.871f);
+        static readonly Rgba PipeLo = new Rgba(0.310f, 0.478f, 0.518f);
+        static readonly Rgba PipeEdge = new Rgba(0.063f, 0.165f, 0.200f);
+        static readonly Rgba HoodBody = new Rgba(0.435f, 0.600f, 0.561f);
+        static readonly Rgba HoodHi = new Rgba(0.655f, 0.788f, 0.753f);
+        static readonly Rgba HoodLo = new Rgba(0.239f, 0.416f, 0.408f);
+        static readonly Rgba BucketBody = new Rgba(0.067f, 0.314f, 0.306f);
+        static readonly Rgba BucketHi = new Rgba(0.110f, 0.388f, 0.376f);
+        static readonly Rgba BucketLo = new Rgba(0.039f, 0.227f, 0.227f);
+        static readonly Rgba BucketEdge = new Rgba(0.027f, 0.165f, 0.176f);
 
         static byte B(float v)
         {
@@ -45,30 +61,14 @@ namespace Swompi.Core
             byte[] sp = sim.Special;
             byte[] zone = sim.Zone;
 
-            int n = W * H, dirtCount = 0, waterCount = 0;
+            int n = W * H, waterCount = 0;
             for (int i = 0; i < n; i++)
-            {
-                if (mat[i] == (byte)MatId.Dirt) dirtCount++;
-                else if (mat[i] == (byte)MatId.Water) waterCount++;
-            }
+                if (mat[i] == (byte)MatId.Water) waterCount++;
             bool measured = waterCount > 300 && H * py == 720 && W * px == 480;
-            Rgba dirtBase = measured ? DirtBase : new Rgba(0.62f, 0.42f, 0.26f);
-            Rgba dirtDeep = measured ? DirtDeep : new Rgba(0.55f, 0.34f, 0.20f);
-            Rgba dirtDood = measured ? DirtDood : Theme.DirtDark;
-            Rgba dirtCream = measured ? DirtCream : Theme.DirtRim;
-            Rgba crev = measured ? Crev : Theme.DirtDark;
-            Rgba rockCol = measured ? RockCol : Theme.Rock1;
-            Rgba rockLow = measured ? RockLow : Theme.RockDark;
-            Rgba rockRim = measured ? RockRim : Theme.RockLight;
-            Rgba rockLine = measured ? RockLine : Theme.RockOutline;
-            Rgba cisBase = measured ? CisBase : Theme.Brick;
-            Rgba cisDark = measured ? CisDark : Theme.BrickDark;
-            Rgba cisLight = measured ? CisLight : Theme.BrickLight;
-            Rgba cav1 = measured ? Cav1 : Theme.Cave1;
-            Rgba cav2 = measured ? Cav2 : Theme.Cave2;
 
             // ---- per-pixel class masks from the cell grid ----------------
-            byte[] cls = new byte[Cw * Ch];   // 0 air/cave, 1 dirt, 2 rock, 3 brick, 4 room-behind, 5 other
+            //  0 air/cave, 1 dirt, 2 rock, 3 brick, 4 room-behind, 5 other, 6 water
+            byte[] cls = new byte[Cw * Ch];
             for (int y = 0; y < Ch; y++)
             {
                 int cy = (Ch - 1 - y) / py;
@@ -85,10 +85,11 @@ namespace Swompi.Core
                     else if (m == (byte)MatId.Dirt) k = 1;
                     else if (m == (byte)MatId.Rock) k = 2;
                     else if (m == (byte)MatId.Brick) k = 3;
-                    else if (m == (byte)MatId.Air || m == (byte)MatId.Water || m == (byte)MatId.Poison)
+                    else if (m == (byte)MatId.Water) k = 6;
+                    else if (m == (byte)MatId.Air)
                     {
-                        if (sp[i] != 0) k = 5;                 // faucet / drain / source markers
-                        else if (zone[i] == 1) k = 5;          // duck pocket painted live
+                        if (sp[i] == (byte)SpecialId.Faucet) k = 5;
+                        else if (zone[i] == 1) k = 5;
                         else k = 0;
                     }
                     else k = 5;
@@ -100,109 +101,137 @@ namespace Swompi.Core
             for (int y = 0; y < Ch; y++)
             {
                 int row = y * Cw;
-                float ty = (float)y / Ch;
-                float rockDepth = ty * ty * (3f - 2f * ty);
-                float cavT = ty;
                 for (int x = 0; x < Cw; x++)
                 {
                     byte k = cls[row + x];
                     int o = (row + x) * 4;
-                    float grainD = (Noise.Hash(x >> 2, y >> 2, 71) - 0.5f) * 0.016f + (Noise.Fbm(x * 0.03f, y * 0.03f, 73, 2) - 0.5f) * 0.03f;
                     if (k == 1)
                     {
-                        float v = Noise.Fbm(x * 0.045f, y * 0.045f, 77, 2);
-                        float t = v * 0.35f + 0.35f;
-                        dst[o] = B(dirtBase.R + (dirtDeep.R - dirtBase.R) * (1f - t) + grainD);
-                        dst[o + 1] = B(dirtBase.G + (dirtDeep.G - dirtBase.G) * (1f - t) + grainD * 0.8f);
-                        dst[o + 2] = B(dirtBase.B + (dirtDeep.B - dirtBase.B) * (1f - t) + grainD * 0.6f);
+                        // dirt: light base with a soft darker tone towards the bottom
+                        float ty = (float)y / Ch;
+                        dst[o] = B(DirtLight.R + (DirtDark.R - DirtLight.R) * (ty * 0.8f));
+                        dst[o + 1] = B(DirtLight.G + (DirtDark.G - DirtLight.G) * (ty * 0.8f));
+                        dst[o + 2] = B(DirtLight.B + (DirtDark.B - DirtLight.B) * (ty * 0.8f));
                         dst[o + 3] = 255;
                     }
                     else if (k == 2 || k == 4)
                     {
-                        float grain = (Noise.Hash(x >> 1, y >> 1, 79) - 0.5f) * 0.03f;
-                        dst[o] = B(rockCol.R + (rockLow.R - rockCol.R) * rockDepth + grain);
-                        dst[o + 1] = B(rockCol.G + (rockLow.G - rockCol.G) * rockDepth + grain);
-                        dst[o + 2] = B(rockCol.B + (rockLow.B - rockCol.B) * rockDepth + grain);
+                        // rock: flat lavender #7b6cad; the bottom zone is the darker #635593 with a
+                        // blocky stepped upper edge (traced from the reference)
+                        float edgeY = measured ? RockDeepEdge(x) : Ch * 0.86f;
+                        float t = MathUtil.Clamp01((y - edgeY) / 4f + 0.5f);
+                        float dither = (Noise.Hash(x, y, 403) - 0.5f) * 0.012f;
+                        dst[o] = B(RockBase.R + (RockDeep.R - RockBase.R) * t + dither);
+                        dst[o + 1] = B(RockBase.G + (RockDeep.G - RockBase.G) * t + dither);
+                        dst[o + 2] = B(RockBase.B + (RockDeep.B - RockBase.B) * t + dither);
                         dst[o + 3] = 255;
                     }
                     else if (k == 3)
                     {
-                        float grain = (Noise.Hash(x >> 1, y >> 1, 83) - 0.5f) * 0.03f;
-                        dst[o] = B(cisBase.R + grain); dst[o + 1] = B(cisBase.G + grain); dst[o + 2] = B(cisBase.B + grain); dst[o + 3] = 255;
+                        dst[o] = B(BrickBase.R); dst[o + 1] = B(BrickBase.G); dst[o + 2] = B(BrickBase.B); dst[o + 3] = 255;
                     }
                     else
                     {
-                        float g2 = (Noise.Hash(x >> 1, y >> 1, 89) - 0.5f) * 0.02f;
-                        dst[o] = B(cav1.R + (cav2.R - cav1.R) * cavT + g2);
-                        dst[o + 1] = B(cav1.G + (cav2.G - cav1.G) * cavT + g2);
-                        dst[o + 2] = B(cav1.B + (cav2.B - cav1.B) * cavT + g2);
+                        float ty = (float)y / Ch;
+                        dst[o] = B(Cav1.R + (Cav2.R - Cav1.R) * ty);
+                        dst[o + 1] = B(Cav1.G + (Cav2.G - Cav1.G) * ty);
+                        dst[o + 2] = B(Cav1.B + (Cav2.B - Cav1.B) * ty);
                         dst[o + 3] = 255;
                     }
                 }
             }
 
-            // ---- 2) dirt decor: strata lines, pebbles, cream lit rims --------
-            DirtDecor(c, cls, dirtBase, dirtDeep, dirtDood, dirtCream, crev);
-            DirtRims(c, cls, dirtCream, dirtDood);
-
-            // ---- 3) rock shading: outline + rim + pock marks ----------------
-            RockShading(c, cls, rockRim, rockLine);
-
-            // ---- 4) brick joints --------------------------------------------
-            BrickJoints(c, cls, cisDark, cisLight);
-
-            // ---- 5) the pipe from the faucet bucket (static, painted on the rock) ----
-            if (measured) PaintPipe(c);
+            // ---- 2) dirt decor (strata bands, doodle arcs, pits) -------------
+            DirtDecor(c, cls);
+            // ---- 3) rock (craters, bevel rim, outline) -----------------------
+            RockShading(c, cls);
+            // ---- 4) dirt edges (cream rim next to water, soft highlight next to air)
+            DirtRims(c, cls);
+            // ---- 5) cistern bricks (rounded bricks, mortar, drips into the water)
+            BrickJoints(c, cls);
+            // ---- 6) plumbing drawn over the rock / bucket area ---------------
+            if (measured) PaintPlumbing(c, cls);
         }
 
         // ------------------------------------------------------------------
         //  Dirt decor
         // ------------------------------------------------------------------
 
-        static bool InMask(byte[] cls, int W, int H, int x, int y, byte want)
-        {
-            if (x < 0 || y < 0 || x >= W || y >= H) return false;
-            return cls[y * W + x] == want;
-        }
-
-        static void DirtDecor(Canvas c, byte[] cls, Rgba baseC, Rgba deepC, Rgba doodC, Rgba cream, Rgba crev)
+        static void DirtDecor(Canvas c, byte[] cls)
         {
             int W = c.W, H = c.H;
-            // faint cream strata lines (traced from the reference: three long curves in the upper dirt)
-            WavyLine(c, cls, 8f, 226f, 292f, 190f, 0.0090f, 5.0f, 1.5f, cream, 0.55f, 3f, 61);
-            WavyLine(c, cls, 285f, 250f, 478f, 208f, 0.0080f, 5.5f, 1.6f, cream, 0.52f, 3f, 67);
-            WavyLine(c, cls, 54f, 152f, 250f, 128f, 0.0100f, 4.5f, 1.5f, cream, 0.42f, 3f, 71);
-            // darker crevice lines just below them (engraved look)
-            WavyLine(c, cls, 8f, 230f, 292f, 194f, 0.0090f, 5.0f, 2.2f, crev, 0.42f, 3f, 61);
-            WavyLine(c, cls, 285f, 254f, 478f, 212f, 0.0080f, 5.5f, 2.2f, crev, 0.42f, 3f, 67);
-            // soft dark "doodle" pits (little bean-shaped dents, like the original dirt)
-            float[][] dents =
+            // broad soft strata bands: long gentle waves that split the dirt into lighter and darker layers
+            for (int pass = 0; pass < 4; pass++)
             {
-                new float[] { 396f, 56f, 16f, 9f, 0.3f }, new float[] { 452f, 98f, 12f, 8f, -0.4f }, new float[] { 424f, 128f, 11f, 7f, 0.6f },
-                new float[] { 62f, 60f, 15f, 9f, 0.2f }, new float[] { 26f, 120f, 12f, 8f, -0.2f }, new float[] { 336f, 78f, 10f, 7f, 0.5f },
-                new float[] { 420f, 262f, 13f, 8f, 0.1f }, new float[] { 462f, 300f, 11f, 7f, -0.5f }, new float[] { 118f, 60f, 12f, 8f, 0.4f },
-                new float[] { 258f, 44f, 13f, 8f, -0.3f }, new float[] { 112f, 180f, 12f, 8f, 0.2f }, new float[] { 300f, 232f, 12f, 8f, 0.7f },
-            };
-            for (int k = 0; k < dents.Length; k++)
-                Dent(c, cls, dents[k][0], dents[k][1], dents[k][2], dents[k][3], dents[k][4], doodC, cream);
+                float yBase, amp, freq, ph, halfH, alpha;
+                Rgba col;
+                if (pass == 0) { yBase = 160f; amp = 34f; freq = 0.010f; ph = 0.4f; halfH = 26f; alpha = 0.42f; col = DirtDark; }
+                else if (pass == 1) { yBase = 300f; amp = 26f; freq = 0.013f; ph = 2.1f; halfH = 20f; alpha = 0.36f; col = DirtDark; }
+                else if (pass == 2) { yBase = 420f; amp = 30f; freq = 0.011f; ph = 4.0f; halfH = 24f; alpha = 0.40f; col = DirtDark; }
+                else { yBase = 520f; amp = 22f; freq = 0.014f; ph = 5.2f; halfH = 18f; alpha = 0.30f; col = DirtLow; }
+                for (int y = 0; y < H; y++)
+                {
+                    int row = y * W;
+                    for (int x = 0; x < W; x++)
+                    {
+                        if (cls[row + x] != 1) continue;
+                        float cyx = yBase + (float)Math.Sin(x * freq + ph) * amp + (float)Math.Sin(x * freq * 2.3f + ph * 1.7f) * amp * 0.35f;
+                        float d = Math.Abs(y - cyx);
+                        if (d > halfH) continue;
+                        float k = 1f - d / halfH;
+                        c.Blend(x, y, col, alpha * k * k);
+                    }
+                }
+            }
+            // thin engraved lines: cream crest with a dark crevice right under it
+            StrataLine(c, cls, 12f, 86f, 300f, 44f, 16f, 0.011f, 0.6f, 2.2f, DirtCream, 0.55f);
+            StrataLine(c, cls, 12f, 91f, 300f, 49f, 16f, 0.011f, 0.6f, 2.6f, DirtDoodle, 0.42f);
+            StrataLine(c, cls, 260f, 250f, 478f, 206f, 14f, 0.012f, 2.4f, 2.2f, DirtCream, 0.50f);
+            StrataLine(c, cls, 260f, 255f, 478f, 211f, 14f, 0.012f, 2.4f, 2.6f, DirtDoodle, 0.40f);
+            StrataLine(c, cls, 40f, 420f, 330f, 372f, 18f, 0.010f, 4.2f, 2.2f, DirtCream, 0.45f);
+            StrataLine(c, cls, 40f, 425f, 330f, 377f, 18f, 0.010f, 4.2f, 2.6f, DirtDoodle, 0.36f);
+            StrataLine(c, cls, 110f, 520f, 420f, 470f, 15f, 0.013f, 1.3f, 2.0f, DirtCream, 0.38f);
+
+            // doodle arcs: plenty of small "c"/"u" strokes scattered over the dirt like in the reference
+            int count = (int)(W * H / 1050f);
+            for (int i = 0; i < count; i++)
+            {
+                float fx = Noise.Hash(i, 11, 311) * W;
+                float fy = Noise.Hash(i, 12, 311) * H;
+                int ix = (int)fx, iy = (int)fy;
+                if (ix < 0 || iy < 0 || ix >= W || iy >= H || cls[iy * W + ix] != 1) continue;
+                float r = 4.5f + Noise.Hash(i, 13, 311) * 6.0f;
+                float a0 = Noise.Hash(i, 14, 311) * 6.283f;
+                float span = 1.5f + Noise.Hash(i, 15, 311) * 1.1f;
+                DoodleArc(c, cls, fx, fy, r, a0, span, DirtDoodle, 0.34f);
+            }
+            // little round pits (darker dip with a lit lip below) — the "pebble" texture of the original
+            int pits = (int)(W * H / 5200f);
+            for (int i = 0; i < pits; i++)
+            {
+                float fx = Noise.Hash(i, 21, 313) * W;
+                float fy = Noise.Hash(i, 22, 313) * H;
+                int ix = (int)fx, iy = (int)fy;
+                if (ix < 0 || iy < 0 || ix >= W || iy >= H || cls[iy * W + ix] != 1) continue;
+                float rx = 6.5f + Noise.Hash(i, 23, 313) * 9.0f;
+                float ry = rx * (0.62f + Noise.Hash(i, 24, 313) * 0.25f);
+                Pit(c, cls, fx, fy, rx, ry, DirtDoodle, DirtCream);
+            }
         }
 
-        static void WavyLine(Canvas c, byte[] cls, float x0, float y0, float x1, float y1, float wave, float sw, float w, Rgba col, float alpha, float freq, int seed)
+        static void StrataLine(Canvas c, byte[] cls, float x0, float y0, float x1, float y1, float amp, float freq, float ph, float w, Rgba col, float alpha)
         {
-            float dx = x1 - x0, dy = y1 - y0;
-            float len = (float)Math.Sqrt(dx * dx + dy * dy);
-            if (len < 1f) return;
-            float nx = -dy / len, ny = dx / len;
-            int steps = (int)(len * 2f);
             int W = c.W, H = c.H;
-            float rad = 2.0f + w * 0.5f;
+            float dx = x1 - x0;
+            float len = (float)Math.Abs(dx);
+            int steps = (int)(len);
+            if (steps < 1) return;
+            float rad = w * 0.5f + 0.9f;
             for (int s = 0; s <= steps; s++)
             {
                 float t = (float)s / steps;
-                float ph = t * len * freq + seed * 0.37f;
-                float off = (float)Math.Sin(ph) * wave * 30f + (float)Math.Sin(ph * 2.3f + 1.3f) * wave * 12f;
-                float fx = x0 + dx * t + nx * off;
-                float fy = y0 + dy * t + ny * off;
+                float fx = x0 + dx * t;
+                float fy = y0 + (y1 - y0) * t + (float)Math.Sin(fx * freq + ph) * amp + (float)Math.Sin(fx * freq * 2.1f + ph * 0.7f) * amp * 0.45f;
                 int ix0 = (int)(fx - rad - 1), ix1 = (int)(fx + rad + 1), iy0 = (int)(fy - rad - 1), iy1 = (int)(fy + rad + 1);
                 for (int y = iy0; y <= iy1; y++)
                 {
@@ -215,17 +244,43 @@ namespace Swompi.Core
                         float d = (float)Math.Sqrt(ddx * ddx + ddy * ddy);
                         if (d > rad) continue;
                         float cov = 1f - d / rad;
-                        c.Blend(x, y, col, cov * cov * alpha * 0.85f);
+                        c.Blend(x, y, col, cov * alpha);
                     }
                 }
             }
         }
 
-        static void Dent(Canvas c, byte[] cls, float cx, float cy, float rx, float ry, float rot, Rgba doodC, Rgba cream)
+        static void DoodleArc(Canvas c, byte[] cls, float cx, float cy, float r, float a0, float span, Rgba col, float alpha)
         {
             int W = c.W, H = c.H;
-            float cr = (float)Math.Cos(rot), sr = (float)Math.Sin(rot);
-            int x0 = (int)(cx - rx - 3), x1 = (int)(cx + rx + 3), y0 = (int)(cy - ry - 3), y1 = (int)(cy + ry + 3);
+            int steps = (int)(r * span * 2.2f) + 4;
+            float th = 1.5f;                        // half thickness
+            for (int s = 0; s <= steps; s++)
+            {
+                float a = a0 + span * s / steps;
+                float fx = cx + (float)Math.Cos(a) * r;
+                float fy = cy + (float)Math.Sin(a) * r * 0.72f;
+                int ix0 = (int)(fx - th - 1), ix1 = (int)(fx + th + 1), iy0 = (int)(fy - th - 1), iy1 = (int)(fy + th + 1);
+                for (int y = iy0; y <= iy1; y++)
+                {
+                    if (y < 0 || y >= H) continue;
+                    for (int x = ix0; x <= ix1; x++)
+                    {
+                        if (x < 0 || x >= W) continue;
+                        if (cls[y * W + x] != 1) continue;
+                        float ddx = x - fx, ddy = y - fy;
+                        float d = (float)Math.Sqrt(ddx * ddx + ddy * ddy);
+                        if (d > th + 0.8f) continue;
+                        c.Blend(x, y, col, alpha * MathUtil.Clamp01(1f - d / (th + 0.8f)));
+                    }
+                }
+            }
+        }
+
+        static void Pit(Canvas c, byte[] cls, float cx, float cy, float rx, float ry, Rgba dood, Rgba cream)
+        {
+            int W = c.W, H = c.H;
+            int x0 = (int)(cx - rx - 3), x1 = (int)(cx + rx + 3), y0 = (int)(cy - ry - 5), y1 = (int)(cy + ry + 5);
             for (int y = y0; y <= y1; y++)
             {
                 if (y < 0 || y >= H) continue;
@@ -233,21 +288,24 @@ namespace Swompi.Core
                 {
                     if (x < 0 || x >= W) continue;
                     if (cls[y * W + x] != 1) continue;
-                    float dx = x - cx, dy = y - cy;
-                    float lx = dx * cr + dy * sr, ly = -dx * sr + dy * cr;
-                    float d = (lx / rx) * (lx / rx) + (ly / ry) * (ly / ry);
-                    if (d > 1f) continue;
-                    float k = 1f - d;
-                    // soft dip (darker, upper-left) with a thin lit lip (lower-right)
-                    if (ly < ry * 0.10f) c.Blend(x, y, doodC, 0.30f * k);
-                    else c.Blend(x, y, cream, 0.34f * k);
+                    float dx = (x - cx) / rx, dy = (y - cy) / ry;
+                    float d = dx * dx + dy * dy;
+                    if (d < 1f)
+                    {
+                        float k = 1f - d;
+                        c.Blend(x, y, dood, 0.30f * k);
+                    }
+                    else if (d < 1.55f && dy > 0.35f)
+                    {
+                        c.Blend(x, y, cream, 0.26f * (1.55f - d) / 0.55f);
+                    }
                 }
             }
         }
 
-        static void DirtRims(Canvas c, byte[] cls, Rgba cream, Rgba doodC)
+        static void DirtRims(Canvas c, byte[] cls)
         {
-            // cream lit rim on dirt pixels that border air; a soft shadow just above edges
+            // cream rim along dirt next to water (the bowl border of the original), softer highlight next to air
             int W = c.W, H = c.H;
             for (int y = 0; y < H; y++)
             {
@@ -255,24 +313,50 @@ namespace Swompi.Core
                 for (int x = 0; x < W; x++)
                 {
                     if (cls[row + x] != 1) continue;
-                    bool down = y + 1 >= H || cls[row + W + x] != 1;
-                    bool up = y == 0 || cls[row - W + x] != 1;
-                    bool left = x == 0 || cls[row + x - 1] != 1;
-                    bool right = x == W - 1 || cls[row + x + 1] != 1;
-                    if (down || left || right)
+                    bool waterNear = false, airNear = false;
+                    for (int oy = -3; oy <= 3; oy++)
                     {
-                        c.Blend(x, y, cream, 0.90f);
-                        continue;
+                        int ny = y + oy;
+                        if (ny < 0 || ny >= H) continue;
+                        for (int ox = -3; ox <= 3; ox++)
+                        {
+                            int nx = x + ox;
+                            if (nx < 0 || nx >= W) continue;
+                            int dd = ox * ox + oy * oy;
+                            if (dd > 10) continue;
+                            byte k = cls[ny * W + nx];
+                            if (k == 6) waterNear = true;
+                            else if (k == 0 || k == 5) airNear = true;
+                        }
                     }
-                    if (up) { c.Blend(x, y, doodC, 0.35f); continue; }
-                    // 2-3 px inner glow below a lit edge
-                    if (y + 2 < H && cls[row + 2 * W + x] != 1 && cls[row + W + x] == 1) { c.Blend(x, y, cream, 0.45f); continue; }
-                    if (x + 2 < W && cls[row + x + 2] != 1 && cls[row + x + 1] == 1) { c.Blend(x, y, cream, 0.45f); continue; }
-                    if (x - 2 >= 0 && cls[row + x - 2] != 1 && cls[row + x - 1] == 1) { c.Blend(x, y, cream, 0.45f); continue; }
-                    if (y + 3 < H && cls[row + 3 * W + x] != 1 && cls[row + 2 * W + x] == 1) { c.Blend(x, y, cream, 0.20f); continue; }
-                    if (x + 3 < W && cls[row + x + 3] != 1 && cls[row + x + 2] == 1) { c.Blend(x, y, cream, 0.20f); continue; }
-                    if (x - 3 >= 0 && cls[row + x - 3] != 1 && cls[row + x - 2] == 1) { c.Blend(x, y, cream, 0.20f); continue; }
-                    if (y >= 2 && cls[row - 2 * W + x] != 1 && cls[row - W + x] == 1) { c.Blend(x, y, doodC, 0.30f); }
+                    if (waterNear)
+                    {
+                        // 3 px cream ring hugging the water
+                        bool tight = false;
+                        for (int oy = -2; oy <= 2 && !tight; oy++)
+                            for (int ox = -2; ox <= 2; ox++)
+                            {
+                                int ny = y + oy, nx = x + ox;
+                                if (ny < 0 || ny >= H || nx < 0 || nx >= W) continue;
+                                if (ox * ox + oy * oy <= 5 && cls[ny * W + nx] == 6) { tight = true; break; }
+                            }
+                        if (tight) c.Blend(x, y, DirtCream, 0.92f);
+                        else c.Blend(x, y, DirtCream, 0.35f);
+                    }
+                    else if (airNear)
+                    {
+                        bool edge = false;
+                        for (int oy = -1; oy <= 1 && !edge; oy++)
+                            for (int ox = -1; ox <= 1; ox++)
+                            {
+                                int ny = y + oy, nx = x + ox;
+                                if (ny < 0 || ny >= H || nx < 0 || nx >= W) continue;
+                                byte k = cls[ny * W + nx];
+                                if (k == 0 || k == 5) { edge = true; break; }
+                            }
+                        if (edge) c.Blend(x, y, DirtCream, 0.42f);
+                        else c.Blend(x, y, DirtCream, 0.16f);
+                    }
                 }
             }
         }
@@ -281,11 +365,37 @@ namespace Swompi.Core
         //  Rock
         // ------------------------------------------------------------------
 
-        static void RockShading(Canvas c, byte[] cls, Rgba rim, Rgba line)
+        // Stepped upper edge of the darker bottom rock zone (orig pixels * 1.5): a "chip" profile
+        // with flat terraces and short ramps, measured from the reference.
+        static float RockDeepEdge(int x)
+        {
+            // breakpoints (field px) traced from the reference mask: x -> y of the step
+            // left part: 0..135, middle dip around the porthole 120..360, right rise 345..480
+            float[] xs = { 0f, 30f, 42f, 53f, 63f, 84f, 95f, 119f, 122f, 134f, 136f, 142f, 186f, 297f, 300f, 315f, 333f, 351f, 359f, 372f, 375f, 392f, 402f, 417f, 447f, 456f, 471f, 480f };
+            float[] ys = { 643f, 643f, 661f, 661f, 686f, 686f, 668f, 668f, 696f, 696f, 706f, 706f, 708f, 702f, 692f, 692f, 675f, 675f, 668f, 668f, 650f, 650f, 611f, 611f, 625f, 625f, 703f, 703f };
+            int n = xs.Length;
+            if (x <= xs[0]) return ys[0];
+            if (x >= xs[n - 1]) return ys[n - 1];
+            for (int i = 0; i < n - 1; i++)
+            {
+                if (x >= xs[i] && x <= xs[i + 1])
+                {
+                    float t = (x - xs[i]) / Math.Max(1f, xs[i + 1] - xs[i]);
+                    // terraces are flat: use a sharp sigmoid so steps look chipped, not sloped
+                    float st = MathUtil.Clamp01((t - 0.72f) / 0.28f);
+                    float e = st * st * (3f - 2f * st);
+                    return ys[i] + (ys[i + 1] - ys[i]) * e;
+                }
+            }
+            return ys[n - 1];
+        }
+
+        static void RockShading(Canvas c, byte[] cls)
         {
             int Cw = c.W, Ch = c.H;
             byte[] isRock = new byte[Cw * Ch];
             for (int i = 0; i < cls.Length; i++) isRock[i] = cls[i] == 2 ? (byte)1 : (byte)0;
+            // distance (px) from the rock boundary; boundary = anything not rock
             int[] dist = new int[Cw * Ch];
             for (int i = 0; i < dist.Length; i++) dist[i] = isRock[i] == 0 ? 0 : 99;
             for (int y = 0; y < Ch; y++)
@@ -298,7 +408,7 @@ namespace Swompi.Core
                     int d = dist[row + x];
                     int d1 = dist[row + x - 1] + 1, d2 = dist[row - Cw + x] + 1, d3 = dist[row - Cw + x - 1] + 1;
                     if (d1 < d) d = d1; if (d2 < d) d = d2; if (d3 < d) d = d3;
-                    if (d > 8) d = 8;
+                    if (d > 12) d = 12;
                     dist[row + x] = d;
                 }
             }
@@ -312,10 +422,66 @@ namespace Swompi.Core
                     int d = dist[row + x];
                     int d1 = dist[row + x + 1] + 1, d2 = dist[row + Cw + x] + 1, d3 = dist[row + Cw + x + 1] + 1;
                     if (d1 < d) d = d1; if (d2 < d) d = d2; if (d3 < d) d = d3;
-                    if (d > 8) d = 8;
+                    if (d > 12) d = 12;
                     dist[row + x] = d;
                 }
             }
+            // craters: dark discs (#62548f) with a pale crescent on the upper-left side (#9d94d0);
+            // density and size traced from the reference rock face
+            int pocks = Cw * Ch / 900;
+            for (int i = 0; i < pocks; i++)
+            {
+                float fx = Noise.Hash(i, 1, 211) * Cw;
+                float fy = Noise.Hash(i, 2, 211) * Ch;
+                int ix = (int)fx, iy = (int)fy;
+                if (ix < 0 || iy < 0 || ix >= Cw || iy >= Ch) continue;
+                if (isRock[iy * Cw + ix] == 0 || dist[iy * Cw + ix] < 7) continue;
+                float pick = Noise.Hash(i, 4, 211);
+                bool arcOnly = pick > 0.62f;             // crescent-only little groove
+                float r = arcOnly ? 5.0f + Noise.Hash(i, 3, 211) * 4.5f : 3.2f + Noise.Hash(i, 3, 211) * 4.4f;
+                float ang = 2.2f + Noise.Hash(i, 5, 211) * 1.9f;   // upper-left crescent (y-down canvas)
+                float ax = (float)Math.Cos(ang), ay = (float)Math.Sin(ang);
+                int x0 = (int)(fx - r - 4), x1 = (int)(fx + r + 4), y0 = (int)(fy - r - 4), y1 = (int)(fy + r + 4);
+                for (int y = y0; y <= y1; y++)
+                {
+                    if (y < 0 || y >= Ch) continue;
+                    for (int x = x0; x <= x1; x++)
+                    {
+                        if (x < 0 || x >= Cw) continue;
+                        if (isRock[y * Cw + x] == 0 || dist[y * Cw + x] < 6) continue;
+                        float dx = x - fx, dy = y - fy;
+                        float d2 = dx * dx + dy * dy;
+                        float rr = r * r;
+                        if (d2 <= rr)
+                        {
+                            if (!arcOnly)
+                            {
+                                float k = 0.5f + 0.5f * (1f - d2 / rr);
+                                c.Blend(x, y, CraterDark, 0.88f * k);
+                            }
+                            else
+                            {
+                                // shallow groove: only the shadowed crescent inside the disc
+                                float d = (float)Math.Sqrt(d2);
+                                float side = (dx * ax + dy * ay) / (d + 0.001f);
+                                if (side > -0.05f) c.Blend(x, y, CraterDark, 0.55f * (1f - d / r));
+                            }
+                        }
+                        else if (d2 <= rr * 1.9f && !arcOnly)
+                        {
+                            float d = (float)Math.Sqrt(d2);
+                            float nx = dx / d, ny = dy / d;
+                            float side = nx * ax + ny * ay;
+                            if (side < -0.05f)
+                            {
+                                float band = 1f - (d - r) / (r * 0.36f);
+                                if (band > 0f) c.Blend(x, y, CraterLight, 0.85f * band);
+                            }
+                        }
+                    }
+                }
+            }
+            // silhouette: dark-purple outline (2 px) + pale bevel band (~9 px) inside the rock
             for (int y = 0; y < Ch; y++)
             {
                 int row = y * Cw;
@@ -323,78 +489,83 @@ namespace Swompi.Core
                 {
                     if (isRock[row + x] == 0) continue;
                     int d = dist[row + x];
-                    if (d <= 1) c.Blend(x, y, line, 0.80f);
-                    else if (d == 2) c.Blend(x, y, rim, 0.60f);
-                    else if (d == 3) c.Blend(x, y, rim, 0.36f);
-                    else if (d == 4) c.Blend(x, y, rim, 0.18f);
-                }
-            }
-            // craters: dark discs with a light crescent on the upper-left, like the original rock
-            int pocks = Cw * Ch / 1100;
-            for (int i = 0; i < pocks; i++)
-            {
-                float fx = Noise.Hash(i, 1, 211) * Cw;
-                float fy = Noise.Hash(i, 2, 211) * Ch;
-                int ix = (int)fx, iy = (int)fy;
-                if (ix < 0 || iy < 0 || ix >= Cw || iy >= Ch) continue;
-                if (isRock[iy * Cw + ix] == 0 || dist[iy * Cw + ix] < 8) continue;
-                bool small = Noise.Hash(i, 4, 211) > 0.72f;
-                float r = small ? 2.2f + Noise.Hash(i, 3, 211) * 2.2f : 5.0f + Noise.Hash(i, 3, 211) * 6.0f;
-                float ang = Noise.Hash(i, 5, 211) * 6.283f;
-                float ax = (float)Math.Cos(ang), ay = (float)Math.Sin(ang);
-                int x0 = (int)(fx - r - 3), x1 = (int)(fx + r + 3), y0 = (int)(fy - r - 3), y1 = (int)(fy + r + 3);
-                for (int y = y0; y <= y1; y++)
-                {
-                    if (y < 0 || y >= Ch) continue;
-                    for (int x = x0; x <= x1; x++)
-                    {
-                        if (x < 0 || x >= Cw) continue;
-                        if (isRock[y * Cw + x] == 0) continue;
-                        float dx = x - fx, dy = y - fy;
-                        float d2 = dx * dx + dy * dy;
-                        float rr = r * r;
-                        if (d2 <= rr)
-                        {
-                            float k = 1f - d2 / rr;
-                            c.Blend(x, y, new Rgba(0.33f, 0.28f, 0.52f), (small ? 0.34f : 0.34f) * (0.55f + 0.45f * k));
-                        }
-                        else if (!small && d2 <= rr * 1.9f)
-                        {
-                            float d = (float)Math.Sqrt(d2);
-                            float nx = dx / d, ny = dy / d;
-                            float side = nx * ax + ny * ay;
-                            if (side < -0.25f)
-                            {
-                                float band = 1f - (d - r) / (r * 0.30f);
-                                if (band > 0f) c.Blend(x, y, rim, 0.42f * band);
-                            }
-                        }
-                    }
+                    if (d <= 1) c.Blend(x, y, RockLine, 0.95f);
+                    else if (d == 2) c.Blend(x, y, RockLine, 0.55f);
+                    else if (d == 3) c.Blend(x, y, RockBevel, 0.92f);
+                    else if (d <= 8) c.Blend(x, y, RockBevel, 0.92f);
+                    else if (d == 9) c.Blend(x, y, RockBevel, 0.55f);
+                    else if (d == 10) c.Blend(x, y, RockBevel, 0.25f);
                 }
             }
         }
 
         // ------------------------------------------------------------------
-        //  Brick joints (cistern)
+        //  Cistern bricks
         // ------------------------------------------------------------------
 
-        static void BrickJoints(Canvas c, byte[] cls, Rgba dark, Rgba light)
+        static void BrickJoints(Canvas c, byte[] cls)
         {
             int Cw = c.W, Ch = c.H;
-            int bh = 20, bw = 38;
+            // bottom edge of the brick body per column (for the drips that hang into the water)
+            int[] bottom = new int[Cw];
+            int leftX = Cw, rightX = -1;
+            for (int x = 0; x < Cw; x++)
+            {
+                bottom[x] = -1;
+                for (int y = Ch - 1; y >= 0; y--)
+                {
+                    if (cls[y * Cw + x] == 3) { bottom[x] = y; break; }
+                }
+                if (bottom[x] >= 0) { if (x < leftX) leftX = x; if (x > rightX) rightX = x; }
+            }
+            if (rightX < leftX) return;
+
+            // drip scallops hanging from the brick bottom into the water basin
+            int period = 30;
+            for (int x = leftX; x <= rightX; x++)
+            {
+                int y0 = bottom[x];
+                if (y0 < 0) continue;
+                float ph = ((x - leftX) % period) - period * 0.5f;
+                float h = 10f * MathUtil.Sqrt(MathUtil.Clamp01(1f - (ph / (period * 0.5f)) * (ph / (period * 0.5f))));
+                for (int y = y0 + 1; y <= y0 + (int)h + 1 && y < Ch; y++)
+                {
+                    if (cls[y * Cw + x] != 6) continue;      // only over water
+                    float t = (float)(y - y0) / (h + 0.001f);
+                    c.Blend(x, y, BrickDark, 0.92f * MathUtil.Clamp01(1f - t * 0.35f));
+                }
+            }
+
+            // rounded bricks in staggered rows
+            int bh = 15, bw = 42, gap = 3;
             for (int y = 0; y < Ch; y++)
             {
                 int row = y * Cw;
-                int by = y % bh;
-                bool hmortar = by == 0 || by == bh - 1;
-                int shift = ((y / bh) & 1) == 0 ? 0 : bw / 2;
+                int r = y / bh;
+                int ly = y - r * bh;
+                int shift = (r & 1) == 0 ? 0 : bw / 2;
                 for (int x = 0; x < Cw; x++)
                 {
                     if (cls[row + x] != 3) continue;
-                    bool vm = ((x + shift) % bw) == 0 || ((x + shift) % bw) == 1;
-                    if (hmortar || vm) { c.Blend(x, y, dark, 0.80f); continue; }
-                    if (by == 1 || ((x + shift) % bw) == 2) c.Blend(x, y, light, 0.35f);
-                    else if (by == bh - 2) c.Blend(x, y, dark, 0.25f);
+                    int lx = (x + shift) % bw;
+                    // mortar cross
+                    if (ly < gap || lx < gap) { c.Blend(x, y, BrickMortar, 0.90f); continue; }
+                    // rounded corners of each brick face
+                    int rx = lx < bw - gap ? (gap + 4 - lx) : 0;
+                    int ry = 0;
+                    if (ly < gap + 3) ry = gap + 3 - ly;
+                    if (ly > bh - gap - 4) ry = ly - (bh - gap - 4);
+                    if ((lx == gap || lx == bw - 1) && (ly == gap || ly == bh - 1)) { c.Blend(x, y, BrickMortar, 0.9f); continue; }
+                    if (rx > 0 && ry > 0 && rx * rx + ry * ry > 16) { c.Blend(x, y, BrickMortar, 0.75f); continue; }
+                    // face colour: slight per-brick variation, lit top edge, shaded bottom
+                    int bx = (x + shift) / bw;
+                    float hv = Noise.Hash(bx, r, 431);
+                    if (ly >= gap && ly < gap + 2) c.Blend(x, y, BrickLight, 0.55f + 0.25f * hv);
+                    else if (ly >= bh - 3) c.Blend(x, y, BrickDark, 0.65f);
+                    else if (lx >= gap && lx < gap + 2) c.Blend(x, y, BrickLight, 0.28f);
+                    else if (lx >= bw - 3) c.Blend(x, y, BrickDark, 0.35f);
+                    else if (hv > 0.72f) c.Blend(x, y, BrickLight, 0.16f + 0.18f * (hv - 0.72f) / 0.28f);
+                    else if (hv < 0.22f) c.Blend(x, y, BrickDark, 0.22f);
                 }
             }
             // dark outline around the brick silhouette
@@ -407,68 +578,141 @@ namespace Swompi.Core
                     bool edge = x == 0 || y == 0 || x == Cw - 1 || y == Ch - 1 ||
                                 cls[row + x - 1] != 3 || cls[row + x + 1] != 3 ||
                                 cls[row - Cw + x] != 3 || cls[row + Cw + x] != 3;
-                    if (edge) c.Blend(x, y, new Rgba(0.02f, 0.10f, 0.10f), 0.85f);
+                    if (edge) c.Blend(x, y, new Rgba(0.01f, 0.07f, 0.08f), 0.92f);
                 }
             }
         }
 
         // ------------------------------------------------------------------
-        //  Pipe (plumbing drawn on top of the rock)
+        //  Plumbing: bucket, collar, pipe, elbow hood, stub, drip stain
+        //  (all coordinates traced from the reference, field px = orig * 1.5)
         // ------------------------------------------------------------------
 
-        static void PaintPipe(Canvas c)
+        static void RotRoundRect(Canvas c, float cx, float cy, float hw, float hh, float rad, float ang, Rgba col, float cov)
         {
-            // Traced from the reference art (field pixels = orig * 1.5): the pipe leaves the
-            // bucket collar, runs up-right to a fat elbow hood and then plunges down-right off the field.
-            Vec2 p0 = new Vec2(312f, 378f);
-            Vec2 p1 = new Vec2(396f, 354f);
-            Vec2 p2 = new Vec2(424f, 343f);
-            Vec2 p3 = new Vec2(470f, 462f);
-            float w = 11f;
-            Rgba body = new Rgba(0.62f, 0.76f, 0.76f);
-            Rgba bodyHi = new Rgba(0.86f, 0.94f, 0.93f);
-            Rgba bodyLo = new Rgba(0.46f, 0.62f, 0.64f);
-            Rgba edge = new Rgba(0.09f, 0.19f, 0.26f);
+            float ca = (float)Math.Cos(ang), sa = (float)Math.Sin(ang);
+            float bound = (float)Math.Sqrt(hw * hw + hh * hh) + 2f;
+            int x0 = (int)(cx - bound), x1 = (int)(cx + bound), y0 = (int)(cy - bound), y1 = (int)(cy + bound);
+            for (int y = y0; y <= y1; y++)
+            {
+                for (int x = x0; x <= x1; x++)
+                {
+                    float dx = x + 0.5f - cx, dy = y + 0.5f - cy;
+                    float lx = dx * ca + dy * sa, ly = -dx * sa + dy * ca;
+                    float qx = Math.Abs(lx) - (hw - rad), qy = Math.Abs(ly) - (hh - rad);
+                    float ax = qx > 0f ? qx : 0f, ay = qy > 0f ? qy : 0f;
+                    float outside = (float)Math.Sqrt(ax * ax + ay * ay);
+                    float inside = Math.Min(Math.Max(qx, qy), 0f);
+                    float d = outside + inside - rad;
+                    float a = MathUtil.Clamp01(0.5f - d) * cov;
+                    if (a > 0f) c.Blend(x, y, col, a);
+                }
+            }
+        }
+
+        static void ThickLine(Canvas c, float x0, float y0, float x1, float y1, float w, Rgba col)
+        {
+            float dx = x1 - x0, dy = y1 - y0;
+            float len2 = dx * dx + dy * dy;
+            float r = w * 0.5f;
+            int ix0 = (int)(Math.Min(x0, x1) - r - 2), ix1 = (int)(Math.Max(x0, x1) + r + 2);
+            int iy0 = (int)(Math.Min(y0, y1) - r - 2), iy1 = (int)(Math.Max(y0, y1) + r + 2);
+            for (int y = iy0; y <= iy1; y++)
+            {
+                for (int x = ix0; x <= ix1; x++)
+                {
+                    float px = x + 0.5f - x0, py = y + 0.5f - y0;
+                    float t = len2 > 0.0001f ? MathUtil.Clamp01((px * dx + py * dy) / len2) : 0f;
+                    float qx = px - dx * t, qy = py - dy * t;
+                    float d = (float)Math.Sqrt(qx * qx + qy * qy) - r;
+                    float a = MathUtil.Clamp01(0.5f - d);
+                    if (a > 0f) c.Blend(x, y, col, a);
+                }
+            }
+        }
+
+        static void PaintPlumbing(Canvas c, byte[] cls)
+        {
+            int Cw = c.W, Ch = c.H;
+            // --- grey drip stain on the rock under the bucket (fuzzy blob in the reference)
+            c.FillEllipse(322f, 452f, 46f, 36f, new Rgba(0.50f, 0.48f, 0.60f, 0.34f));
+            c.FillEllipse(336f, 470f, 34f, 26f, new Rgba(0.55f, 0.53f, 0.64f, 0.28f));
+            c.FillEllipse(306f, 430f, 26f, 18f, new Rgba(0.55f, 0.53f, 0.64f, 0.22f));
+
+            // --- pipe: collar (288,394) -> (322,375) -> (368,366) -> hood entry (404,356)
+            //           hood exit (444,370) -> (477,402) -> off the right edge
+            float w = 13f;
             // outline
-            c.StrokeLine(p0.X, p0.Y, p1.X, p1.Y, w + 5.5f, edge);
-            c.StrokeLine(p1.X, p1.Y, p2.X, p2.Y, w + 5.5f, edge);
-            c.StrokeLine(p2.X, p2.Y, p3.X, p3.Y, w + 5.5f, edge);
+            ThickLine(c, 288f, 394f, 322f, 375f, w + 5f, PipeEdge);
+            ThickLine(c, 322f, 375f, 368f, 366f, w + 5f, PipeEdge);
+            ThickLine(c, 368f, 366f, 404f, 356f, w + 5f, PipeEdge);
+            ThickLine(c, 444f, 370f, 477f, 402f, w + 5f, PipeEdge);
+            ThickLine(c, 477f, 402f, 502f, 446f, w + 5f, PipeEdge);
             // shadow side
-            c.StrokeLine(p0.X + 1f, p0.Y + 3f, p1.X + 1f, p1.Y + 3f, w + 1f, bodyLo);
-            c.StrokeLine(p1.X + 1f, p1.Y + 3f, p2.X + 1f, p2.Y + 3f, w + 1f, bodyLo);
-            c.StrokeLine(p2.X + 2f, p2.Y + 3f, p3.X + 2f, p3.Y + 3f, w + 1f, bodyLo);
+            ThickLine(c, 288f, 397f, 322f, 378f, w, PipeLo);
+            ThickLine(c, 322f, 378f, 368f, 369f, w, PipeLo);
+            ThickLine(c, 368f, 369f, 404f, 359f, w, PipeLo);
+            ThickLine(c, 447f, 373f, 480f, 405f, w, PipeLo);
             // body
-            c.StrokeLine(p0.X, p0.Y, p1.X, p1.Y, w, body);
-            c.StrokeLine(p1.X, p1.Y, p2.X, p2.Y, w, body);
-            c.StrokeLine(p2.X, p2.Y, p3.X, p3.Y, w, body);
-            // top highlight
-            c.StrokeLine(p0.X, p0.Y - 2.6f, p1.X, p1.Y - 2.6f, w * 0.30f, bodyHi);
-            c.StrokeLine(p1.X, p1.Y - 2.6f, p2.X, p2.Y - 2.6f, w * 0.30f, bodyHi);
-            c.StrokeLine(p2.X - 2.4f, p2.Y + 1f, p3.X - 2.4f, p3.Y + 1f, w * 0.28f, bodyHi);
-            // fat elbow hood at the bend (rounded cap over the corner)
-            c.FillCircle(p2.X + 3f, p2.Y + 4f, 21f, edge);
-            c.FillCircle(p2.X + 3f, p2.Y + 4f, 17f, bodyLo);
-            c.FillCircle(p2.X + 2f, p2.Y + 2f, 15f, body);
-            c.FillEllipse(p2.X - 2f, p2.Y - 3f, 10f, 6f, bodyHi);
-            c.FillCircle(p2.X + 5f, p2.Y + 8f, 4.5f, new Rgba(0.30f, 0.44f, 0.48f));
-            // collar ring where the pipe meets the bucket
-            c.FillCircle(p0.X, p0.Y, 15.5f, edge);
-            c.FillCircle(p0.X, p0.Y, 12.5f, bodyLo);
-            c.FillCircle(p0.X - 1f, p0.Y - 2f, 10.5f, body);
-            c.FillEllipse(p0.X - 3f, p0.Y - 5f, 6.5f, 4f, bodyHi);
-            c.FillCircle(p0.X + 1f, p0.Y + 3f, 4f, new Rgba(0.30f, 0.44f, 0.48f));
-            // vertical stub from the bucket down to the porthole (field-local x~243, y 452..512)
-            float sx = 243f;
-            c.FillRect(sx - 15f, 446f, sx + 15f, 460f, edge);
-            c.FillRect(sx - 11f, 449f, sx + 11f, 457f, body);
-            c.FillRect(sx - 11f, 458f, sx + 11f, 498f, edge);
-            c.FillRect(sx - 7f, 460f, sx + 7f, 496f, body);
-            c.FillRect(sx - 6f, 460f, sx - 2f, 496f, bodyHi);
-            c.FillRect(sx - 6f, 488f, sx + 6f, 496f, bodyLo);
-            c.FillRect(sx - 14f, 496f, sx + 14f, 508f, edge);
-            c.FillRect(sx - 10f, 499f, sx + 10f, 505f, body);
-            c.FillRect(sx - 8f, 500f, sx + 8f, 502f, bodyHi);
+            ThickLine(c, 288f, 393f, 322f, 374f, w - 2f, PipeBody);
+            ThickLine(c, 322f, 374f, 368f, 365f, w - 2f, PipeBody);
+            ThickLine(c, 368f, 365f, 404f, 355f, w - 2f, PipeBody);
+            ThickLine(c, 444f, 369f, 477f, 401f, w - 2f, PipeBody);
+            ThickLine(c, 477f, 401f, 502f, 445f, w - 2f, PipeBody);
+            // highlight
+            ThickLine(c, 290f, 390f, 322f, 372f, 4f, PipeHi);
+            ThickLine(c, 322f, 372f, 368f, 363f, 4f, PipeHi);
+            ThickLine(c, 368f, 363f, 402f, 353f, 4f, PipeHi);
+            ThickLine(c, 446f, 366f, 476f, 396f, 4f, PipeHi);
+
+            // --- elbow hood: rounded "boot" covering the bend (orig 268..302 x 221..251)
+            ThickLine(c, 404f, 352f, 430f, 336f, 30f, PipeEdge);
+            ThickLine(c, 430f, 336f, 452f, 362f, 30f, PipeEdge);
+            RotRoundRect(c, 428f, 349f, 34f, 23f, 14f, -0.50f, PipeEdge, 1f);
+            RotRoundRect(c, 428f, 349f, 30f, 19f, 12f, -0.50f, HoodLo, 1f);
+            RotRoundRect(c, 427f, 346f, 27f, 16f, 11f, -0.50f, HoodBody, 1f);
+            RotRoundRect(c, 424f, 341f, 18f, 6f, 4f, -0.50f, HoodHi, 0.85f);
+            c.FillEllipse(424f, 360f, 6f, 3.2f, new Rgba(0.14f, 0.30f, 0.30f, 0.8f));
+
+            // --- collar ring where the pipe meets the bucket (orig 190,262 -> 285,393)
+            c.FillCircle(286f, 394f, 16f, PipeEdge);
+            c.FillCircle(286f, 394f, 12.5f, PipeLo);
+            c.FillCircle(285f, 392f, 10.5f, PipeBody);
+            c.FillEllipse(282f, 388f, 6f, 3.6f, PipeHi);
+            c.FillCircle(287f, 396f, 4.6f, new Rgba(0.16f, 0.32f, 0.34f));
+            // small rib rings on the pipe right after the collar
+            RotRoundRect(c, 311f, 381f, 5f, 11.5f, 3f, -0.42f, PipeEdge, 1f);
+            RotRoundRect(c, 311f, 381f, 3.6f, 10f, 2.4f, -0.42f, PipeLo, 1f);
+            RotRoundRect(c, 314f, 379f, 2f, 8f, 1.6f, -0.42f, PipeHi, 0.8f);
+
+            // --- bucket: dark teal tilted box (orig 152..200 x 250..300)
+            const float bkAng = -0.33f;
+            RotRoundRect(c, 266f, 419f, 41f, 30f, 9f, bkAng, BucketEdge, 1f);
+            RotRoundRect(c, 266f, 419f, 36.5f, 25.5f, 7f, bkAng, BucketLo, 1f);
+            RotRoundRect(c, 265f, 414f, 34f, 15f, 6f, bkAng, BucketBody, 1f);
+            RotRoundRect(c, 260f, 405f, 24f, 6f, 4f, bkAng, BucketHi, 0.9f);
+            // bottom facet shading
+            RotRoundRect(c, 274f, 434f, 26f, 7f, 5f, bkAng, new Rgba(0.02f, 0.14f, 0.15f, 0.75f), 1f);
+            // water level window on the left cheek
+            c.FillEllipse(241f, 431f, 5f, 3.4f, new Rgba(0.62f, 0.86f, 0.86f, 0.85f));
+
+            // --- faucet mouth ring at the bucket bottom-left (orig 152,293 -> 228,440)
+            c.FillCircle(231f, 444f, 15f, BucketEdge);
+            c.FillCircle(231f, 444f, 11.5f, PipeLo);
+            c.FillCircle(230f, 442f, 10f, PipeBody);
+            c.FillEllipse(227f, 438f, 6f, 3.6f, PipeHi);
+            c.FillCircle(233f, 447f, 4.4f, new Rgba(0.10f, 0.26f, 0.28f));
+
+            // --- stub pipe down to the porthole (orig x 158..172, y 300..333 -> field 237..258, 450..500)
+            float sx = 247.5f;
+            c.FillRect(sx - 12f, 448f, sx + 12f, 458f, PipeEdge);      // top flange
+            c.FillRect(sx - 8f, 451f, sx + 8f, 456f, PipeLo);
+            c.FillRect(sx - 5f, 456f, sx + 5f, 500f, PipeEdge);
+            c.FillRect(sx - 2.5f, 456f, sx + 2.5f, 500f, PipeBody);
+            c.FillRect(sx - 2.5f, 456f, sx - 0.5f, 496f, PipeHi);
+            c.FillRect(sx - 11f, 494f, sx + 11f, 503f, PipeEdge);      // bottom flange
+            c.FillRect(sx - 7.5f, 496.5f, sx + 7.5f, 500.5f, PipeLo);
+            c.FillRect(sx - 6f, 497f, sx + 6f, 498.5f, PipeBody);
         }
     }
 }
-

@@ -393,46 +393,58 @@ namespace Swompi.Core
                     }
                     else if (m == (byte)MatId.Air)
                     {
-                        // duck pocket: teal swirl inside a cream diamond rim
+                        // duck pocket: a rounded diamond carved in the dirt holding dark teal water
+                        // with pale swirls and a cream border (sub-cell precision so it is smooth)
                         if (zone[i] == 1)
                         {
-                            float pcx = FieldX + (cx + 0.5f) * cp + ix, pcy = FieldY + FieldH - (cy + 0.5f) * cp + iy;
-                            float manh = 0f;
-                            if (Sim.Ducks.Count > 0)
-                            {
-                                // distance from the nearest duck centre (cell grid is small: 3 ducks)
-                                float best = 1e9f;
-                                for (int d = 0; d < Sim.Ducks.Count; d++)
-                                {
-                                    float ddx = cx - Sim.Ducks[d].Cx, ddy = cy - Sim.Ducks[d].Cy;
-                                    float mm = Math.Abs(ddx) + Math.Abs(ddy);
-                                    if (mm < best) best = mm;
-                                }
-                                manh = best + 0.5f;   // ~cell manhattan distance from pocket centre
-                            }
-                            float R = 7.7f;
-                            bool rim = manh > R - 1.25f;
+                            const float Rc = 6.9f;                 // pocket manhattan radius in cells
                             for (int py = 0; py < cp; py++)
                             {
                                 int yy = yTop + py;
                                 if (yy < 0 || yy >= CH) continue;
+                                float pcy = cy + 0.5f - (py + 0.5f) / cp;   // cell-space y of this pixel
                                 int o = (yy * CW + x0) * 4;
                                 for (int pxi = 0; pxi < cp; pxi++)
                                 {
-                                    if (rim)
+                                    int xx = x0 + pxi;
+                                    if (xx < 0 || xx >= CW) { o += 4; continue; }
+                                    float pcx = cx + (pxi + 0.5f) / cp;
+                                    float mh = 1e9f;
+                                    for (int d = 0; d < Sim.Ducks.Count; d++)
                                     {
-                                        dst[o] = 236; dst[o + 1] = 210; dst[o + 2] = 160; dst[o + 3] = 255;
+                                        float mm = Math.Abs(pcx - (Sim.Ducks[d].Cx + 0.5f)) + Math.Abs(pcy - (Sim.Ducks[d].Cy + 0.5f));
+                                        if (mm < mh) mh = mm;
+                                    }
+                                    float rr = mh / Rc;
+                                    if (rr > 1.0f)
+                                    {
+                                        // dirt just outside the pocket, with a thin dark seam
+                                        float ty = (float)yy / CH;
+                                        float cr = 0.745f + (0.667f - 0.745f) * ty * 0.8f;
+                                        float cg = 0.459f + (0.380f - 0.459f) * ty * 0.8f;
+                                        float cb = 0.259f + (0.172f - 0.259f) * ty * 0.8f;
+                                        float seam = MathUtil.Clamp01(1f - (rr - 1.0f) / 0.045f);
+                                        cr += (0.42f - cr) * seam * 0.55f; cg += (0.25f - cg) * seam * 0.55f; cb += (0.13f - cb) * seam * 0.55f;
+                                        dst[o] = ToB(cr); dst[o + 1] = ToB(cg); dst[o + 2] = ToB(cb); dst[o + 3] = 255;
+                                    }
+                                    else if (rr > 0.85f)
+                                    {
+                                        // cream border (slightly deeper towards the bottom)
+                                        float k = (rr - 0.85f) / 0.15f;
+                                        dst[o] = ToB(0.957f - 0.04f * k); dst[o + 1] = ToB(0.815f - 0.05f * k); dst[o + 2] = ToB(0.588f - 0.06f * k); dst[o + 3] = 255;
                                     }
                                     else
                                     {
-                                        int xx = x0 + pxi;
-                                        float n = Noise.Fbm(xx * 0.10f, yy * 0.10f, 131, 2);
-                                        float swirl = Noise.Value(xx * 0.14f + n * 3f, yy * 0.14f + n, 139);
-                                        float sw2 = Noise.Value(xx * 0.07f - swirl * 2f, yy * 0.07f + 3.1f, 149);
-                                        float v = swirl * 0.6f + sw2 * 0.4f;
-                                        dst[o] = ToB(0.02f + 0.06f * v);
-                                        dst[o + 1] = ToB(0.22f + 0.30f * v + 0.04f * n);
-                                        dst[o + 2] = ToB(0.24f + 0.28f * v);
+                                        // dark teal water with bright swirls
+                                        float n = Noise.Fbm(xx * 0.055f, yy * 0.055f, 131, 2);
+                                        float swirl = Noise.Value(xx * 0.095f + n * 4.2f, yy * 0.095f + n * 1.5f, 139);
+                                        float sw2 = Noise.Value(xx * 0.050f - swirl * 2.6f, yy * 0.050f + 3.1f, 149);
+                                        float v = swirl * 0.55f + sw2 * 0.45f;
+                                        float rim = MathUtil.Clamp01((rr - 0.70f) / 0.15f);
+                                        float edge = 1f - rim * 0.45f;
+                                        dst[o] = ToB((0.035f + 0.51f * v * v) * edge);
+                                        dst[o + 1] = ToB((0.22f + 0.77f * v * v) * edge);
+                                        dst[o + 2] = ToB((0.22f + 0.65f * v * v) * edge);
                                         dst[o + 3] = 255;
                                     }
                                     o += 4;
@@ -595,35 +607,33 @@ namespace Swompi.Core
         void DrawHud(Canvas c, float time, bool touchMode, bool paused)
         {
             // (App draws the clickable buttons; the view draws the duck status icons.)
+            // three small outlined ducks, measured from the original: centres at orig
+            // (24,22) (55,22) (88,24) -> field (36,33) (82,33) (132,36), width ~38
             for (int k = 0; k < 3; k++)
             {
-                float px = FieldX + 52f + k * 42f;
-                float py = 34f;
+                float px = FieldX + 36f + k * 47f + (k == 2 ? 2f : 0f);
+                float py = 34f + (k == 2 ? 2f : 0f);
                 bool has = k < Sim.Ducks.Count;
-                int state = 0;
-                float fill = 0f;
-                if (has) { state = Sim.Ducks[k].State; fill = Sim.Ducks[k].Fill; }
+                int state = has ? Sim.Ducks[k].State : 0;
                 float bump = 1f + 0.18f * IconBump * MathUtil.Sin(IconBump * MathUtil.Pi) * (has ? 1f : 0f);
                 if (!has)
                 {
-                    // empty slot
-                    c.FillCircle(px, py, 16f, new Rgba(0f, 0f, 0f, 0.18f));
-                    Art.DrawPinkDuck(c, px, py, 40f, 0f, time, 0.35f);
-                }
-                else if (state == 0)
-                {
-                    Art.DrawPinkDuck(c, px, py, 46f * bump, fill, time, 1f);
+                    Art.DrawHudDuck(c, px, py, 38f, 0.35f, 0);
                 }
                 else if (state == 1)
                 {
                     float tw = 0.5f + 0.5f * MathUtil.Sin(time * 5f + k);
-                    c.FillGlow(px, py, 26f, new Rgba(1f, 0.9f, 0.6f, 0.35f * tw), 1.5f);
-                    Art.DrawPinkDuck(c, px, py, 46f * bump, 1f, time, 1f);
+                    c.FillGlow(px, py, 26f, new Rgba(1f, 0.9f, 0.6f, 0.30f * tw), 1.5f);
+                    Art.DrawHudDuck(c, px, py, 40f * bump, 1f, 1);
+                }
+                else if (state == 2)
+                {
+                    Art.DrawHudDuck(c, px, py, 36f, 0.5f, 2);
+                    Ui.DrawIcon(c, IconId.Cross, px + 12f, py - 10f, 18f, new Rgba(1f, 0.45f, 0.6f, 0.95f), time);
                 }
                 else
                 {
-                    Art.DrawPinkDuck(c, px, py, 42f, 0f, time, 0.45f);
-                    Ui.DrawIcon(c, IconId.Cross, px + 12f, py - 10f, 20f, new Rgba(1f, 0.45f, 0.6f, 0.95f), time);
+                    Art.DrawHudDuck(c, px, py, 40f * bump, 1f, 0);
                 }
             }
         }
