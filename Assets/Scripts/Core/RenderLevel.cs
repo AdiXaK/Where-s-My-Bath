@@ -284,14 +284,14 @@ namespace Swompi.Core
             EnsureTerrain();
             DrawnTerrain(c, ix, iy);
 
-            // 2) live cell layer: dug-out cells stay dark, liquids
+            // 2) live cell layer: liquids + dug cells show the brick back wall
             DrawCells(c, ix, iy);
 
-            // 3) porthole room (clipped by the zone mask around the duck pocket / bath cells)
+            // 3) crocodile's house: one animated porthole sprite
             DrawRoom(c, ix, iy);
 
-            // 4) faucet bucket + spout, cuckoo ducks
-            DrawBucket(c, ix, iy);
+            // 4) pipe assembly (one baked sprite) and duck nests + ducks (animated sprites)
+            DrawPipe(c, ix, iy);
             DrawDucksLive(c, ix, iy);
 
             // 5) click ripple
@@ -497,85 +497,33 @@ namespace Swompi.Core
                     }
                     else if (m == (byte)MatId.Air)
                     {
-                        // duck pocket: a rounded diamond carved in the dirt holding dark teal water
-                        // with pale swirls and a cream border (sub-cell precision so it is smooth)
                         if (zone[i] == 1)
                         {
-                            const float Rc = 7.05f;                // pocket radius in cells
-                            const float PP = 1.35f, INV_P = 1f / 1.35f;   // super-ellipse -> rounded shield
+                            // duck nest: the nest itself is a whole sprite (NestArt.Draw in DrawDucksLive),
+                            // so the cell layer stops here and the terrain cache shows dirt underneath.
+                            continue;
+                        }
+                        else if (initDirt[i] != 0 && Sim.Special[i] == 0)
+                        {
+                            // a dirt cell dug by the player -> the brick back wall shows through
+                            float wx = x0 - FieldX, wy = yTop - FieldY;
+                            Canvas wall = Scenery.WallCanvas;
                             for (int py = 0; py < cp; py++)
                             {
                                 int yy = yTop + py;
                                 if (yy < 0 || yy >= CH) continue;
-                                float pcy = cy + 0.5f - (py + 0.5f) / cp;   // cell-space y of this pixel
+                                int wyy = (int)wy + py;
+                                if (wyy < 0) wyy = 0; else if (wyy >= wall.H) wyy = wall.H - 1;
                                 int o = (yy * CW + x0) * 4;
+                                int wo = (wyy * wall.W) * 4;
                                 for (int pxi = 0; pxi < cp; pxi++)
                                 {
                                     int xx = x0 + pxi;
                                     if (xx < 0 || xx >= CW) { o += 4; continue; }
-                                    float pcx = cx + (pxi + 0.5f) / cp;
-                                    float mh = 1e9f;
-                                    for (int d = 0; d < Sim.Ducks.Count; d++)
-                                    {
-                                        float ax = Math.Abs(pcx - (Sim.Ducks[d].Cx + 0.5f));
-                                        float ay = Math.Abs(pcy - (Sim.Ducks[d].Cy + 0.5f));
-                                        float mm = (float)Math.Pow(Math.Pow(ax, PP) + Math.Pow(ay, PP), INV_P);
-                                        if (mm < mh) mh = mm;
-                                    }
-                                    float rr = mh / Rc;
-                                    if (rr > 1.0f)
-                                    {
-                                        // dirt just outside the pocket, with a thin dark seam
-                                        float ty = (float)yy / CH;
-                                        float cr = 0.745f + (0.667f - 0.745f) * ty * 0.8f;
-                                        float cg = 0.459f + (0.380f - 0.459f) * ty * 0.8f;
-                                        float cb = 0.259f + (0.172f - 0.259f) * ty * 0.8f;
-                                        float seam = MathUtil.Clamp01(1f - (rr - 1.0f) / 0.045f);
-                                        cr += (0.42f - cr) * seam * 0.55f; cg += (0.25f - cg) * seam * 0.55f; cb += (0.13f - cb) * seam * 0.55f;
-                                        dst[o] = ToB(cr); dst[o + 1] = ToB(cg); dst[o + 2] = ToB(cb); dst[o + 3] = 255;
-                                    }
-                                    else if (rr > 0.80f)
-                                    {
-                                        // cream border (slightly deeper towards the bottom)
-                                        float k = (rr - 0.80f) / 0.20f;
-                                        dst[o] = ToB(0.957f - 0.04f * k); dst[o + 1] = ToB(0.815f - 0.05f * k); dst[o + 2] = ToB(0.588f - 0.06f * k); dst[o + 3] = 255;
-                                    }
-                                    else
-                                    {
-                                        // dark teal water with bright swirls
-                                        float n = Noise.Fbm(xx * 0.055f, yy * 0.055f, 131, 2);
-                                        float swirl = Noise.Value(xx * 0.095f + n * 4.2f, yy * 0.095f + n * 1.5f, 139);
-                                        float sw2 = Noise.Value(xx * 0.050f - swirl * 2.6f, yy * 0.050f + 3.1f, 149);
-                                        float v = swirl * 0.55f + sw2 * 0.45f;
-                                        float rim = MathUtil.Clamp01((rr - 0.66f) / 0.14f);
-                                        float edge = 1f - rim * 0.45f;
-                                        dst[o] = ToB((0.035f + 0.51f * v * v) * edge);
-                                        dst[o + 1] = ToB((0.22f + 0.77f * v * v) * edge);
-                                        dst[o + 2] = ToB((0.22f + 0.65f * v * v) * edge);
-                                        dst[o + 3] = 255;
-                                    }
-                                    o += 4;
-                                }
-                            }
-                        }
-                        else if (initDirt[i] != 0 && Sim.Special[i] == 0)
-                        {
-                            // a dirt cell dug by the player -> cave background
-                            float g2 = (float)yTop / CH;
-                            for (int py = 0; py < cp; py++)
-                            {
-                                int yy = yTop + py;
-                                if (yy < 0 || yy >= CH) continue;
-                                int o = (yy * CW + x0) * 4;
-                                for (int pxi = 0; pxi < cp; pxi++)
-                                {
-                                    int xx = x0 + pxi;
-                                    float n = (Noise.Hash(xx >> 1, yy >> 1, 89) - 0.5f) * 0.02f;
-                                    float t = (float)yy / CH;
-                                    dst[o] = ToB(0.085f + (0.045f - 0.085f) * t + n);
-                                    dst[o + 1] = ToB(0.065f + (0.035f - 0.065f) * t + n);
-                                    dst[o + 2] = ToB(0.06f + (0.03f - 0.06f) * t + n);
-                                    dst[o + 3] = 255;
+                                    int wxx = (int)wx + pxi;
+                                    if (wxx < 0) wxx = 0; else if (wxx >= wall.W) wxx = wall.W - 1;
+                                    int wi = wo + wxx * 4;
+                                    dst[o] = wall.Px[wi]; dst[o + 1] = wall.Px[wi + 1]; dst[o + 2] = wall.Px[wi + 2]; dst[o + 3] = 255;
                                     o += 4;
                                 }
                             }
@@ -636,18 +584,31 @@ namespace Swompi.Core
             float t = AnimTime;
             float fill01 = Sim != null ? Sim.BathFill() : 0f;
             float joy = 0f, sad = 0f;
+            float bath = 0f;
             if (Sim != null)
             {
                 if (Sim.State == SimState.Won) joy = 1f;
                 else if (Sim.State == SimState.Lost) sad = 1f;
                 else if (Sim.TimeSinceBathWater < 1.2f) joy = 1f - Sim.TimeSinceBathWater / 1.2f;
                 if (Sim.CollectedWater >= Sim.NeedWater * 0.999f && Sim.State != SimState.Lost) joy = 1f;
+                bath = MathUtil.Clamp01(Sim.BathActivity);
             }
-            RoomArt.Draw(c, cx, cy, R / RoomArt.OuterR, fill01, joy, sad, t);
+            RoomArt.Draw(c, cx, cy, R / RoomArt.OuterR, fill01, joy, sad, t, bath);
         }
 
-        void DrawBucket(Canvas c, int ix, int iy)
+        void DrawPipe(Canvas c, int ix, int iy)
         {
+            // The traced 1-1 layout has the whole pipe assembly (bucket, collar, pipe run, elbow hood,
+            // stub pipe to the porthole) baked as ONE sprite at its design coordinates.  A custom level
+            // scales the same sprite so that its bucket sits on the level's faucet cells.
+            if (Scenery.LastTerrainMeasured)
+            {
+                int bx, by, bw, bh;
+                Scenery.PlumbingBounds(out bx, out by, out bw, out bh);
+                if (bw <= 0 || bh <= 0) return;
+                c.BlitBlendRegion(Scenery.PlumbingSprite, bx, by, bw, bh, ix + bx, iy + by);
+                return;
+            }
             int W = Sim.Width, H = Sim.Height;
             int minX = int.MaxValue, maxX = -1, minY = int.MaxValue, maxY = -1;
             for (int y = 0; y < H; y++)
@@ -658,10 +619,18 @@ namespace Swompi.Core
                     if (y < minY) minY = y; if (y > maxY) maxY = y;
                 }
             if (maxX < 0) return;
+            // custom level: the same pipe sprite scaled so its bucket covers the faucet cells
+            // (field-local coordinates, then offset by the field origin + shake)
             float cp = Simulation.CellPx;
-            float x0 = FieldX + minX * cp, x1 = FieldX + (maxX + 1) * cp;
-            float y1 = FieldY + FieldH - minY * cp, y0 = FieldY + FieldH - (maxY + 1) * cp;
-            BathRoom.DrawBucket(c, x0, y0, x1, y1, Sim, AnimTime);
+            float fx0 = minX * cp, fy1 = FieldH - minY * cp;
+            float sc = MathUtil.Clamp(MathUtil.Min((maxX - minX + 1) * cp, FieldW) / (62f * 1.5f), 0.4f, 2.0f);
+            int bx2, by2, bw2, bh2;
+            Scenery.PlumbingBounds(out bx2, out by2, out bw2, out bh2);
+            if (bw2 <= 0) return;
+            // the design collar (190,262) anchors on the faucet's top-right corner
+            float pivX = ix + fx0 + (maxX - minX + 1) * cp * 0.62f - 190f * 1.5f * sc;
+            float pivY = iy + fy1 + (maxY - minY + 1) * cp * 0.30f - 262f * 1.5f * sc;
+            c.BlitBlendScaled(Scenery.PlumbingSprite, pivX, pivY, sc, 1f);
         }
 
         void DrawDucksLive(Canvas c, int ix, int iy)
@@ -672,26 +641,28 @@ namespace Swompi.Core
                 Duck d = Sim.Ducks[k];
                 float px = FieldX + (d.Cx + 0.5f) * cp;
                 float py = FieldY + FieldH - (d.Cy + 0.5f) * cp;
+                float radPx = d.Radius * cp;
+                // whole nest sprite (rounded diamond cut-out + dark teal water + cream frame),
+                // then the duck sprite inside it — both animate on their own
+                NestArt.Draw(c, px, py, radPx, AnimTime + k * 0.7f, d.State, d.Fill);
                 float size = (d.Radius - 2.3f) * cp * 2.0f;
-                float bob = MathUtil.Sin(AnimTime * 2.0f + k * 1.3f) * 1.5f;
                 if (d.State == 0)
                 {
-                    Art.DrawPinkDuck(c, px, py + bob, size, d.Fill, AnimTime, 1f);
+                    Art.DrawPinkDuck(c, px, py, size, d.Fill, AnimTime + k * 0.9f, 1f, 0f, 0f, 1f);
                     if (d.Fill > 0.03f && d.Fill < 0.97f)
                     {
-                        // little water gauge ring filling around the pocket
-                        c.StrokeArc(px, py, d.Radius * cp * 1.05f, 3.2f, MathUtil.Pi * 0.5f, MathUtil.Pi * 0.5f + MathUtil.Pi * 2f * d.Fill, new Rgba(0.55f, 0.95f, 1f, 0.9f));
+                        // little water gauge ring filling around the nest
+                        c.StrokeArc(px, py, radPx * 1.05f, 3.2f, MathUtil.Pi * 0.5f, MathUtil.Pi * 0.5f + MathUtil.Pi * 2f * d.Fill, new Rgba(0.55f, 0.95f, 1f, 0.9f));
                     }
                 }
                 else if (d.State == 1)
                 {
-                    float a = MathUtil.Clamp01(1f - (AnimTime - 0f) * 0f);
-                    Art.DrawPinkDuck(c, px, py - 2f, size, 1f, AnimTime, 1f);
+                    Art.DrawPinkDuck(c, px, py - 1f, size, 1f, AnimTime + k * 0.9f, 1f, 1f, 0f, 0.5f);
                 }
                 else
                 {
-                    c.FillCircle(px, py, d.Radius * cp * 0.7f, new Rgba(0.3f, 0.1f, 0.4f, 0.55f));
-                    Ui.DrawIcon(c, IconId.Cross, px, py, d.Radius * cp * 1.3f, new Rgba(1f, 0.6f, 0.9f, 0.95f), AnimTime);
+                    Art.DrawPinkDuck(c, px, py + 1.5f, size, 1f, AnimTime + k * 0.9f, 1f, 0f, 1f, 0f);
+                    Ui.DrawIcon(c, IconId.Cross, px + size * 0.20f, py - size * 0.22f, size * 0.52f, new Rgba(1f, 0.6f, 0.9f, 0.95f), AnimTime);
                 }
             }
         }
@@ -734,22 +705,22 @@ namespace Swompi.Core
                 float bump = 1f + 0.18f * IconBump * MathUtil.Sin(IconBump * MathUtil.Pi) * (has ? 1f : 0f);
                 if (!has)
                 {
-                    Art.DrawHudDuck(c, px, py, 38f, 0.35f, 0);
+                    Art.DrawHudDuck(c, px, py, 38f, 0.35f, 0, time);
                 }
                 else if (state == 1)
                 {
                     float tw = 0.5f + 0.5f * MathUtil.Sin(time * 5f + k);
                     c.FillGlow(px, py, 26f, new Rgba(1f, 0.9f, 0.6f, 0.30f * tw), 1.5f);
-                    Art.DrawHudDuck(c, px, py, 40f * bump, 1f, 1);
+                    Art.DrawHudDuck(c, px, py, 40f * bump, 1f, 1, time);
                 }
                 else if (state == 2)
                 {
-                    Art.DrawHudDuck(c, px, py, 36f, 0.5f, 2);
+                    Art.DrawHudDuck(c, px, py, 36f, 0.5f, 2, time);
                     Ui.DrawIcon(c, IconId.Cross, px + 12f, py - 10f, 18f, new Rgba(1f, 0.45f, 0.6f, 0.95f), time);
                 }
                 else
                 {
-                    Art.DrawHudDuck(c, px, py, 40f * bump, 1f, 0);
+                    Art.DrawHudDuck(c, px, py, 40f * bump, 1f, 0, time);
                 }
             }
         }
@@ -762,116 +733,4 @@ namespace Swompi.Core
         }
     }
 
-    /// <summary>Draws the original-style bath room (porthole) and the faucet bucket.</summary>
-    public static class BathRoom
-    {
-        static byte B(float v)
-        {
-            if (v <= 0f) return 0;
-            if (v >= 1f) return 255;
-            return (byte)(v * 255f + 0.5f);
-        }
-
-        public static void Draw(Canvas c, float cx, float cy, float R, Simulation sim, float t)
-        {
-            if (R < 8f) return;
-            // ring of teal bricks around the porthole
-            float wallR = R * 0.775f;
-            // dark gap between the ring and the room wall
-            c.FillCircle(cx, cy, R * 1.045f, new Rgba(0.20f, 0.14f, 0.36f, 0.9f));
-            // ring band
-            c.FillCircle(cx, cy, R, Theme.RoomRingDark);
-            c.FillCircle(cx, cy, R * 0.975f, Theme.RoomRing);
-            // bricks along the ring
-            int n = 14;
-            for (int i = 0; i < n; i++)
-            {
-                float a0 = (float)(i * 2.0 * Math.PI / n) + 0.04f;
-                float a1 = (float)((i + 0.92) * 2.0 * Math.PI / n);
-                Vec2[] pts = new Vec2[4];
-                float rOut = R * 0.955f, rIn = R * 0.785f;
-                pts[0] = new Vec2(cx + MathUtil.Cos(a0) * rOut, cy + MathUtil.Sin(a0) * rOut);
-                pts[1] = new Vec2(cx + MathUtil.Cos(a1) * rOut, cy + MathUtil.Sin(a1) * rOut);
-                pts[2] = new Vec2(cx + MathUtil.Cos(a1) * rIn, cy + MathUtil.Sin(a1) * rIn);
-                pts[3] = new Vec2(cx + MathUtil.Cos(a0) * rIn, cy + MathUtil.Sin(a0) * rIn);
-                Rgba col = (i & 1) == 0 ? Theme.RoomRing : Ui.Lighten(Theme.RoomRing, 0.10f);
-                c.FillPolygon(pts, col);
-                // lit top edge of the brick
-                c.StrokeLine(pts[0].X, pts[0].Y, pts[1].X, pts[1].Y, 2f, new Rgba(Theme.RoomRingLight.R, Theme.RoomRingLight.G, Theme.RoomRingLight.B, 0.55f));
-            }
-            // room wall (warm ochre gradient inside the porthole)
-            c.FillCircle(cx, cy, wallR + 1.5f, new Rgba(0.13f, 0.08f, 0.06f));
-            c.FillEllipseGradient(cx, cy, wallR, wallR, Theme.RoomWallTop, Theme.RoomWallBottom);
-            // warm light
-            c.FillGlow(cx, cy - wallR * 0.1f, wallR * 1.05f, new Rgba(1f, 0.95f, 0.72f, 0.22f), 1.6f);
-
-            // arched door on the right
-            float dx = cx + wallR * 0.50f, dw = wallR * 0.22f, dh = wallR * 0.46f;
-            float dyTop = cy - wallR * 0.36f, dyBot = cy + wallR * 0.42f;
-            Rgba doorC = Theme.RoomDoor;
-            c.FillEllipse(dx, dyTop, dw + 3f, dw + 3f, new Rgba(0.95f, 0.90f, 0.72f));
-            c.FillRectGradient(dx - dw - 3f, dyTop, dx + dw + 3f, dyBot, new Rgba(0.95f, 0.90f, 0.72f), new Rgba(0.85f, 0.78f, 0.56f));
-            c.FillEllipse(dx, dyTop, dw, dw, doorC);
-            c.FillRectGradient(dx - dw, dyTop, dx + dw, dyBot, doorC, new Rgba(doorC.R * 0.86f, doorC.G * 0.82f, doorC.B * 0.78f));
-            c.FillCircle(dx + dw * 0.62f, cy + wallR * 0.08f, 3.2f, new Rgba(0.99f, 0.86f, 0.35f));
-
-            // shower head top-left
-            float sx = cx - wallR * 0.40f, sy = cy - wallR * 0.56f;
-            c.StrokeLine(sx + 4f, sy - 12f, sx, sy, 3.5f, new Rgba(0.13f, 0.09f, 0.06f));
-            c.FillEllipse(sx, sy, 15f, 8f, new Rgba(0.12f, 0.20f, 0.30f));
-            c.FillEllipse(sx, sy - 2f, 13f, 5.5f, new Rgba(0.42f, 0.58f, 0.72f));
-
-            // vertical shower pipe on the left wall
-            c.StrokeLine(cx - wallR * 0.72f, cy - wallR * 0.30f, cx - wallR * 0.72f, cy + wallR * 0.25f, 4.5f, new Rgba(0.36f, 0.52f, 0.66f));
-            c.StrokeLine(cx - wallR * 0.72f, cy - wallR * 0.30f, cx - wallR * 0.72f, cy + wallR * 0.25f, 2f, new Rgba(0.62f, 0.78f, 0.88f));
-
-            // tub + Swompi
-            float fill01 = sim != null ? sim.BathFill() : 0f;
-            float joy = 0f, sad = 0f;
-            if (sim != null)
-            {
-                if (sim.State == SimState.Won) joy = 1f;
-                else if (sim.State == SimState.Lost) sad = 1f;
-                else if (sim.TimeSinceBathWater < 1.2f) joy = 1f - sim.TimeSinceBathWater / 1.2f;
-                if (sim.CollectedWater >= sim.NeedWater * 0.999f && sim.State != SimState.Lost) joy = 1f;
-            }
-            float scale = wallR / 152f;
-            float tubCy = cy + wallR * 0.26f;
-            Art.DrawSwompi(c, cx - wallR * 0.04f, tubCy, scale, fill01, t, joy, sad, fill01 > 0.98f, t);
-
-            // lip of the porthole + glass shine
-            c.StrokeCircle(cx, cy, wallR + 0.5f, 2.5f, new Rgba(0.10f, 0.06f, 0.04f));
-            c.StrokeArc(cx, cy, wallR * 0.80f, 2.5f, -2.2f, -1.25f, new Rgba(1f, 1f, 1f, 0.16f));
-        }
-
-        public static void DrawBucket(Canvas c, float x0, float y0, float x1, float y1, Simulation sim, float t)
-        {
-            float w = x1 - x0, h = y1 - y0;
-            float cx = (x0 + x1) * 0.5f;
-            float cy = (y0 + y1) * 0.5f;
-            // body
-            c.FillRoundedRect(cx, cy + h * 0.02f, w * 0.46f, h * 0.44f, w * 0.10f, Theme.Bucket);
-            c.FillRoundedRectGradient(cx, cy - h * 0.10f, w * 0.42f, h * 0.26f, w * 0.08f, Theme.BucketLight, Theme.Bucket);
-            // spout (left side, mouth)
-            c.FillRoundedRect(x0 + w * 0.14f, y1 - h * 0.16f, w * 0.14f, h * 0.13f, w * 0.05f, Theme.Bucket);
-            c.FillEllipse(x0 + w * 0.14f, y1 - h * 0.27f, w * 0.11f, h * 0.05f, Theme.BucketRim);
-            c.FillEllipse(x0 + w * 0.14f, y1 - h * 0.29f, w * 0.07f, h * 0.03f, new Rgba(0.03f, 0.12f, 0.14f));
-            // water level indicator on the mouth
-            if (sim != null)
-            {
-                float b = 0f;
-                for (int i = 0; i < sim.CellCount; i++)
-                    if (sim.Special[i] == (byte)SpecialId.Faucet) { b = 1f; break; }
-                float fill = sim.BathFill();
-                float lvl = fill;
-                c.FillEllipse(x0 + w * 0.14f, y1 - h * 0.29f + h * 0.03f * (1f - lvl), w * 0.065f, h * 0.024f * lvl + 0.5f, b > 0f ? new Rgba(0.55f, 0.95f, 1f, 0.95f) : new Rgba(0, 0, 0, 0));
-            }
-            // right-side pipe collar
-            c.FillCircle(x1 - w * 0.06f, y0 + h * 0.24f, h * 0.26f, Theme.PipeDark);
-            c.FillCircle(x1 - w * 0.06f, y0 + h * 0.24f, h * 0.20f, Theme.Pipe);
-            c.FillCircle(x1 - w * 0.07f, y0 + h * 0.22f, h * 0.07f, new Rgba(0.60f, 0.92f, 0.87f));
-            // outline
-            c.StrokeCircle(cx, cy + h * 0.02f, 1f, 1f, new Rgba(0, 0, 0, 0));
-        }
-    }
 }

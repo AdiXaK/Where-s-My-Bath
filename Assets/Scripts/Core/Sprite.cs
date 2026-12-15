@@ -139,10 +139,11 @@ namespace Swompi.Core
     static readonly Rgba DuckMid = new Rgba(0.757f, 0.455f, 0.518f);    // #c17484
     static readonly Rgba DuckLine = new Rgba(0.384f, 0.153f, 0.278f);   // #622747
 
-    static void DuckShapes(Canvas c, float cx, float cy, float k, Rgba body, Rgba lite, Rgba mid, Rgba line)
+    static void DuckShapes(Canvas c, float cx, float cy, float k, Rgba body, Rgba lite, Rgba mid, Rgba line,
+                           float headDy = 0f, float tailDy = 0f, bool blink = false)
     {
         // --- tail: little curl on the upper right, tip pointing up-right
-        float tx = cx + k * 16f, ty = cy - k * 4f;
+        float tx = cx + k * 16f + tailDy * k * 0.5f, ty = cy - k * 4f + tailDy * k;
         c.StrokeLine(tx - k * 3f, ty + k * 5f, tx + k * 4f, ty - k * 5f, k * 6.5f, line);
         c.StrokeLine(tx - k * 3f, ty + k * 5f, tx + k * 4f, ty - k * 5f, k * 3.6f, body);
         c.FillCircle(tx + k * 4f, ty - k * 5.5f, k * 3.4f, line);
@@ -163,15 +164,23 @@ namespace Swompi.Core
         c.FillEllipse(cx + k * 4f, cy + k * 8f, k * 7f, k * 6f, new Rgba(lite.R, lite.G, lite.B, 0.55f));
 
         // --- head: round, sitting on the left shoulder, slightly tilted forward
-        float hx = cx - k * 5.5f, hy = cy - k * 11f;
+        float hx = cx - k * 5.5f, hy = cy - k * 11f + headDy * k;
         c.FillCircle(hx, hy, k * 13.4f, line);
         c.FillCircle(hx, hy, k * 10.8f, body);
         c.FillEllipse(hx - k * 2.5f, hy - k * 3f, k * 8f, k * 7f, new Rgba(lite.R, lite.G, lite.B, 0.9f));
-        // ring eye: dark socket, pale sclera, spiral pupil
-        c.FillCircle(hx - k * 1.5f, hy - k * 0.5f, k * 6.6f, line);
-        c.FillCircle(hx - k * 1.5f, hy - k * 0.5f, k * 4.7f, lite);
-        c.FillCircle(hx - k * 2f, hy - k * 0.5f, k * 2.5f, line);
-        c.FillCircle(hx - k * 2f, hy - k * 0.5f, k * 1.05f, lite);
+        // ring eye: dark socket, pale sclera, spiral pupil (or a closed lid when blinking)
+        if (blink)
+        {
+            c.StrokeLine(hx - k * 7.2f, hy - k * 0.4f, hx + k * 3.8f, hy - k * 0.4f, k * 2.6f, line);
+            c.StrokeArc(hx - k * 1.7f, hy - k * 1.0f, k * 5.0f, k * 1.6f, 0.2f, MathUtil.Pi - 0.2f, line);
+        }
+        else
+        {
+            c.FillCircle(hx - k * 1.5f, hy - k * 0.5f, k * 6.6f, line);
+            c.FillCircle(hx - k * 1.5f, hy - k * 0.5f, k * 4.7f, lite);
+            c.FillCircle(hx - k * 2f, hy - k * 0.5f, k * 2.5f, line);
+            c.FillCircle(hx - k * 2f, hy - k * 0.5f, k * 1.05f, lite);
+        }
 
         // --- beak: flat bill to the left with a small curl above it (the feather tuft)
         c.FillEllipseRotated(hx - k * 12.5f, hy + k * 4.5f, k * 8.6f, k * 4.6f, 0.12f, line);
@@ -198,25 +207,53 @@ namespace Swompi.Core
         return pts;
     }
 
-    /// <summary>Draws the pink rubber duck of the original game (faces LEFT). size = overall width in px.</summary>
-    public static void DrawPinkDuck(Canvas c, float cx, float cy, float size, float fill01, float time, float alpha = 1f)
+    /// <summary>Draws the pink rubber duck of the original game (faces LEFT). size = overall width in px.
+    /// The duck is a single sprite function: its whole idle cycle lives here — bobbing in the water,
+    /// a slow head nod + tail sway, an occasional blink, a chirp hop when it is happy (joy) and a
+    /// drained/soaked look while ruined (sad).</summary>
+    public static void DrawPinkDuck(Canvas c, float cx, float cy, float size, float fill01, float time, float alpha = 1f,
+                                    float joy = 0f, float sad = 0f, float bobK = 1f)
     {
         float k = size / 56f;
         Rgba body = DuckBody, lite = DuckLite, mid = DuckMid, line = DuckLine;
         if (fill01 >= 0.999f) body = Rgba.Lerp(body, new Rgba(0.85f, 0.95f, 1f), 0.25f);
+        if (sad > 0.01f)
+        {
+            // soaked / poisoned: greyed out and slumped
+            Rgba grey = new Rgba(0.56f, 0.52f, 0.58f);
+            body = Rgba.Lerp(body, grey, sad * 0.8f); lite = Rgba.Lerp(lite, grey, sad * 0.75f);
+            mid = Rgba.Lerp(mid, new Rgba(0.42f, 0.38f, 0.46f), sad * 0.8f); line = Rgba.Lerp(line, new Rgba(0.24f, 0.20f, 0.30f), sad * 0.7f);
+        }
         if (alpha < 1f) { body.A *= alpha; lite.A *= alpha; mid.A *= alpha; line.A *= alpha; }
-        DuckShapes(c, cx, cy, k, body, lite, mid, line);
+
+        // idle motion: slow bob (head lags slightly), tail sway, hasty chill shake when happy
+        float bob = MathUtil.Sin(time * 2.4f + cx * 0.02f) * 1.4f * k * bobK;
+        float headDy = MathUtil.Sin(time * 1.9f + 0.6f) * 1.1f * k * bobK;
+        float tailDy = MathUtil.Sin(time * 3.1f) * 1.2f * k;
+        bool blink = MathUtil.Sin(time * 1.1f + cx * 0.05f) > 0.965f;
+        if (joy > 0.01f)
+        {
+            float hop = -MathUtil.Abs(MathUtil.Sin(time * 9f)) * 5f * k * joy;
+            bob += hop;
+            headDy += MathUtil.Sin(time * 12f) * 0.6f * k * joy;
+            tailDy += MathUtil.Sin(time * 14f) * 1.6f * k * joy;
+        }
+        if (sad > 0.01f) { headDy += 2.4f * k * sad; tailDy += 1.6f * k * sad; }
+
+        // soft contact shadow / water ring so the duck reads as sitting in the nest water
+        c.FillEllipse(cx, cy + 24f * k, 20f * k, 5f * k, new Rgba(0.02f, 0.10f, 0.10f, 0.35f * alpha));
+        DuckShapes(c, cx, cy + bob, k, body, lite, mid, line, headDy, tailDy, blink);
         if (fill01 >= 0.999f)
         {
             float tw = 0.5f + 0.5f * MathUtil.Sin(time * 5f + cx * 0.1f);
-            c.FillGlow(cx - 8f * k, cy - 22f * k, 12f * k, new Rgba(1f, 1f, 0.85f, 0.35f * tw * alpha), 1.5f);
-            DrawSparkle(c, cx - 10f * k, cy - 24f * k, 5f * k * (0.6f + 0.4f * tw), new Rgba(1f, 1f, 1f, 0.9f * alpha));
+            c.FillGlow(cx - 8f * k, cy - 22f * k + bob, 12f * k, new Rgba(1f, 1f, 0.85f, 0.35f * tw * alpha), 1.5f);
+            DrawSparkle(c, cx - 10f * k, cy - 24f * k + bob, 5f * k * (0.6f + 0.4f * tw), new Rgba(1f, 1f, 1f, 0.9f * alpha));
         }
         else if (fill01 > 0.02f)
         {
             // water rising inside the belly (a little blue pool at the bottom)
             float lvl = MathUtil.Clamp01(fill01);
-            float bottom = cy + 22f * k;
+            float bottom = cy + 22f * k + bob;
             float top = bottom - 24f * k * lvl;
             c.FillEllipse(cx + 1.5f * k, (top + bottom) * 0.5f, 15f * k, (bottom - top) * 0.5f, new Rgba(0.45f, 0.9f, 1f, 0.5f * alpha));
             c.FillEllipse(cx + 1.5f * k, top, 14f * k, 1.8f * k, new Rgba(0.78f, 0.98f, 1f, 0.85f * alpha));
@@ -224,7 +261,7 @@ namespace Swompi.Core
     }
 
     /// <summary>Small outlined duck for the HUD counter (state 0 waiting, 1 rescued, 2 ruined).</summary>
-    public static void DrawHudDuck(Canvas c, float cx, float cy, float width, float alpha, int state)
+    public static void DrawHudDuck(Canvas c, float cx, float cy, float width, float alpha, int state, float time = 0f)
     {
         float k = width / 56f;
         Rgba body, lite, mid, line;
@@ -232,7 +269,14 @@ namespace Swompi.Core
         else if (state == 1) { body = new Rgba(0.945f, 0.651f, 0.706f); lite = new Rgba(0.984f, 0.827f, 0.855f); mid = new Rgba(0.702f, 0.384f, 0.475f); line = new Rgba(0.373f, 0.133f, 0.255f); }
         else                 { body = new Rgba(0.561f, 0.506f, 0.569f); lite = new Rgba(0.729f, 0.690f, 0.749f); mid = new Rgba(0.400f, 0.345f, 0.420f); line = new Rgba(0.224f, 0.165f, 0.263f); }
         if (alpha < 1f) { body.A *= alpha; lite.A *= alpha; mid.A *= alpha; line.A *= alpha; }
-        DuckShapes(c, cx, cy, k, body, lite, mid, line);
+        // HUD icon animation: waiting ducks breathe (tiny nod), rescued ones chirp (hop + happy tilt),
+        // ruined ones hang their head (slump + closed eye).  All in the same sprite function.
+        float headDy = 0f, bob = 0f;
+        bool blink = false;
+        if (state == 0) { headDy = MathUtil.Sin(time * 2.2f + cx * 0.02f) * 0.9f; }
+        else if (state == 1) { bob = -MathUtil.Abs(MathUtil.Sin(time * 8f + cx * 0.03f)) * 4.0f; headDy = MathUtil.Sin(time * 10f) * 0.7f; }
+        else { headDy = 2.6f; blink = true; }
+        DuckShapes(c, cx, cy + bob * k, k, body, lite, mid, line, headDy, state == 2 ? 1.5f : 0f, blink);
     }
 
     public static void DrawSparkle(Canvas c, float cx, float cy, float r, Rgba col)
@@ -743,8 +787,12 @@ namespace Swompi.Core
         }
     }
 
-    /// <summary>Paints the room. (cx, cy) = porthole centre on the canvas, scale = design px -> canvas px.</summary>
-    public static void Draw(Canvas c, float cx, float cy, float scale, float fill01, float joy, float sad, float t)
+    /// <summary>Paints the crocodile's house as one animated sprite: porthole ring of bricks, ochre
+    /// wall, door, shower, tub with rising bath water and Swompi himself.
+    /// (cx, cy) = porthole centre on the canvas, scale = design px -> canvas px.
+    /// fill01 = how full the bath is (0..1), joy/sad = winning/losing mood, bath = recent water
+    /// activity (splash + shower drops).</summary>
+    public static void Draw(Canvas c, float cx, float cy, float scale, float fill01, float joy, float sad, float t, float bath = 0f)
     {
         k = scale;
         float R = WallR * k + 2f;
@@ -834,8 +882,72 @@ namespace Swompi.Core
         cEll(scratch, 199.4f, 422.5f, 4.4f, 8.6f, new Rgba(0.76f, 0.78f, 0.64f, 0.38f));
         cEll(scratch, 161.0f, 436.8f, 30f, 3.2f, new Rgba(0.42f, 0.44f, 0.22f, 0.30f));
 
+        // ---- bath water inside the tub: level rises with fill01, surface wobbles ----
+        float wl = MathUtil.Clamp01(fill01);
+        float bathK = MathUtil.Clamp01(bath);
+        if (wl > 0.02f)
+        {
+            float bowlBot = 441.0f;
+            float bowlTop = 438.6f - 26.0f * wl;                 // rises from the tub floor to near the rim
+            float wob = MathUtil.Sin(t * 3.1f) * (0.9f + 1.4f * bathK);
+            float wy = bowlTop + wob;
+            float midY = (wy + bowlBot) * 0.5f;
+            float ryW = MathUtil.Max(1.4f, (bowlBot - wy) * 0.5f);
+            c.FillEllipseGradient(X(161.0f), Y(midY), 44.0f * k, ryW * k, new Rgba(0.46f, 0.86f, 1f, 0.62f), new Rgba(0.08f, 0.52f, 0.86f, 0.80f));
+            // bright surface line + drifting highlight
+            cEll(scratch, 161.0f, wy, 43.0f, 1.9f + 0.8f * bathK, new Rgba(0.85f, 0.98f, 1f, 0.90f));
+            float hl = MathUtil.Sin(t * 1.6f) * 12f;
+            cEll(scratch, 158.0f + hl, wy + 0.9f, 11.0f, 1.1f, new Rgba(1f, 1f, 1f, 0.65f));
+            // ripples while water is pouring in
+            if (bathK > 0.05f)
+            {
+                for (int i = 0; i < 3; i++)
+                {
+                    float ph = t * 2.6f + i * 0.9f;
+                    float fr = ph - (float)Math.Floor(ph);
+                    float rx = 4f + fr * 26f;
+                    Arc(scratch, 167.0f + i * 6f - 6f, wy + 1.0f, rx, 1.3f, 0.15f, MathUtil.Pi - 0.15f, new Rgba(0.86f, 0.99f, 1f, (1f - fr) * 0.7f * bathK));
+                }
+                // splash droplets above the surface
+                for (int i = 0; i < 7; i++)
+                {
+                    float ph = t * 3.4f + i * 0.37f;
+                    float fr = ph - (float)Math.Floor(ph);
+                    float dx = 161f + (Noise.Hash(i, 3, 47) - 0.5f) * 34f + MathUtil.Sin(ph * 9f) * 2.5f;
+                    float dy = wy - MathUtil.Sin(fr * MathUtil.Pi) * (8f + 6f * Noise.Hash(i, 5, 47));
+                    cEll(scratch, dx, dy, 1.0f + 0.5f * (1f - fr), 1.5f + 0.8f * (1f - fr), new Rgba(0.78f, 0.97f, 1f, (1f - fr) * 0.85f * bathK));
+                }
+            }
+        }
+        // ---- shower: drops falling from the shower head into the tub (always, faster when filling) ----
+        {
+            int drops = 4 + (bathK > 0.05f ? 3 : 0);
+            for (int i = 0; i < drops; i++)
+            {
+                float ph = t * (1.15f + 0.9f * bathK) + i * 0.31f;
+                float fr = ph - (float)Math.Floor(ph);
+                float sx = 134.4f + i * 2.2f + fr * (5.5f + i * 0.5f);
+                float sy = 369.6f + fr * fr * (30f - 8f * wl) + fr * 22f;
+                if (sy > 436f) continue;
+                cEll(scratch, sx, sy, 0.9f, 1.9f + fr * 1.5f, new Rgba(0.72f, 0.94f, 1f, 0.62f * (1f - fr * 0.45f)));
+            }
+        }
+
         // ---- crocodile ----
         DrawCroc(scratch, t, joy, sad);
+
+        // ---- water veil in front of the crocodile's belly so he reads as sitting IN the bath ----
+        if (wl > 0.05f)
+        {
+            float bowlBot2 = 441.0f;
+            float bowlTop2 = 438.6f - 26.0f * wl;
+            float wob2 = MathUtil.Sin(t * 3.1f + 0.8f) * (0.9f + 1.4f * bathK);
+            float wy2 = bowlTop2 + wob2;
+            float midY2 = (wy2 + bowlBot2) * 0.5f;
+            float ryW2 = MathUtil.Max(1.4f, (bowlBot2 - wy2) * 0.5f);
+            c.FillEllipse(X(161.0f), Y(midY2), 44.0f * k, ryW2 * k, new Rgba(0.42f, 0.86f, 1f, 0.30f));
+            cEll(scratch, 161.0f, wy2, 42.5f, 1.6f, new Rgba(0.88f, 0.99f, 1f, 0.75f));
+        }
 
         // ---- tub front rim, scrolls and rust brackets ----
         // dark inner contour of the tub bottom (behind the crocodile)
@@ -1116,5 +1228,111 @@ namespace Swompi.Core
         Circ(c, 141.4f, 373.4f + hy, 1.6f, CrocBrow);
     }
 
+    }
+
+    /// <summary>The duck nest: one self-contained animated sprite — a rounded diamond cut into the
+    /// dirt with dark teal water, pale swirling currents and a cream frame.  Water swirls drift with
+    /// time, the frame breathes a little, a waiting nest drinks water (fill), a rescued nest glows
+    /// calm, and a poisoned nest turns sickly violet.</summary>
+    public static class NestArt
+    {
+        // palette traced from the 1-1 reference nest
+        static readonly Rgba FrameLit = new Rgba(0.976f, 0.855f, 0.635f);     // #f9daa2 cream rim
+        static readonly Rgba FrameLow = new Rgba(0.906f, 0.769f, 0.545f);     // #e7c48b lower cream
+        static readonly Rgba Seam = new Rgba(0.42f, 0.25f, 0.13f);            // dark seam outside the rim
+        static readonly Rgba WaterDeep = new Rgba(0.035f, 0.22f, 0.22f);
+        static readonly Rgba WaterHi = new Rgba(0.545f, 0.99f, 0.87f);
+        static readonly Rgba PoisonDeep = new Rgba(0.22f, 0.08f, 0.36f);
+        static readonly Rgba PoisonHi = new Rgba(0.90f, 0.62f, 1f);
+
+        static byte N(float v) { if (v <= 0f) return 0; if (v >= 1f) return 255; return (byte)(v * 255f + 0.5f); }
+
+        /// <summary>Draws the nest centred at (cx, cy) — canvas px — with radius R = the pocket radius in px.
+        /// state: 0 waiting, 1 rescued, 2 ruined.  fill 0..1 = water progress (waiting ducks).</summary>
+        public static void Draw(Canvas c, float cx, float cy, float R, float t, int state, float fill)
+        {
+            if (R < 3f) return;
+            // A thin dark seam + cream frame reach R; the water pool lives inside ~0.70 R
+            // (ratios measured on the 1-1 reference nest: pool 0.70, rim 0.70..0.86, seam 0.86..1.0).
+            float outer = R;
+            int x0 = (int)Math.Floor(cx - outer - 1f), x1 = (int)Math.Ceiling(cx + outer + 1f);
+            int y0 = (int)Math.Floor(cy - outer - 1f), y1 = (int)Math.Ceiling(cy + outer + 1f);
+            if (x0 < 0) x0 = 0; if (y0 < 0) y0 = 0;
+            if (x1 > c.W - 1) x1 = c.W - 1; if (y1 > c.H - 1) y1 = c.H - 1;
+            const float PP = 1.35f, INV_P = 1f / 1.35f;
+            float breathe = 1f + MathUtil.Sin(t * 1.8f) * 0.018f;
+            bool poisoned = state == 2;
+            float calm = state == 1 ? 1f : 0f;
+            byte[] px = c.Px;
+            int CW = c.W;
+            // dark seam ring + cream frame + water, painted only inside the rounded diamond
+            for (int y = y0; y <= y1; y++)
+            {
+                float dy = (y + 0.5f - cy);
+                for (int x = x0; x <= x1; x++)
+                {
+                    float dx = (x + 0.5f - cx);
+                    float ax = Math.Abs(dx) / (R * breathe), ay = Math.Abs(dy) / (R * breathe);
+                    float m = (float)Math.Pow(Math.Pow(ax, PP) + Math.Pow(ay, PP), INV_P);   // 1 at nest outer edge
+                    if (m > 1.0f) continue;
+                    int o = (y * CW + x) * 4;
+                    if (m > 0.86f)
+                    {
+                        // dark seam hugging the frame outside (soft outer edge)
+                        float k = MathUtil.Clamp01((m - 0.86f) / 0.14f);
+                        c.Blend(x, y, Seam, 0.62f * k);
+                        continue;
+                    }
+                    if (m > 0.70f)
+                    {
+                        // cream frame (deeper towards the bottom)
+                        float k = MathUtil.Clamp01((m - 0.70f) / 0.16f);
+                        float vert = MathUtil.Clamp01(dy / R * 0.5f + 0.5f);
+                        float rr = FrameLit.R + (FrameLow.R - FrameLit.R) * (k * 0.5f + 0.5f * vert);
+                        float gg = FrameLit.G + (FrameLow.G - FrameLit.G) * (k * 0.5f + 0.5f * vert);
+                        float bb = FrameLit.B + (FrameLow.B - FrameLit.B) * (k * 0.5f + 0.5f * vert);
+                        float kk = MathUtil.Clamp01((m - 0.86f) < 0.03f ? (0.86f - m) / 0.03f : 1f);
+                        c.Blend(x, y, new Rgba(rr, gg, bb, 1f), kk);
+                        continue;
+                    }
+                    // dark teal water with drifting pale swirls (phases animate with t)
+                    float px01 = x + 0.5f, py01 = y + 0.5f;
+                    float n = Noise.Fbm(px01 * 0.055f + t * 0.20f, py01 * 0.055f - t * 0.12f, 131, 2);
+                    float swirl = Noise.Value(px01 * 0.095f + n * 4.2f - t * 0.35f, py01 * 0.095f + n * 1.5f + t * 0.22f, 139);
+                    float sw2 = Noise.Value(px01 * 0.050f - swirl * 2.6f + t * 0.18f, py01 * 0.050f + 3.1f - t * 0.10f, 149);
+                    float v = swirl * 0.55f + sw2 * 0.45f;
+                    v = v * (0.80f + 0.20f * calm);                    // calmer swirls when the duck is rescued
+                    if (poisoned) v *= 0.75f;
+                    Rgba deep = poisoned ? PoisonDeep : WaterDeep;
+                    Rgba hi = poisoned ? PoisonHi : WaterHi;
+                    float rim = MathUtil.Clamp01((m - 0.56f) / 0.14f);
+                    float edge = 1f - rim * 0.45f;
+                    float rr2 = (deep.R + (hi.R - deep.R) * v * v) * edge;
+                    float gg2 = (deep.G + (hi.G - deep.G) * v * v) * edge;
+                    float bb2 = (deep.B + (hi.B - deep.B) * v * v) * edge;
+                    // rescued nests get a gentle bright inner ring
+                    if (calm > 0f)
+                    {
+                        float ring = MathUtil.Clamp01(1f - Math.Abs(m - 0.60f) / 0.09f) * (0.30f + 0.12f * MathUtil.Sin(t * 3f));
+                        rr2 += (0.80f - rr2) * ring; gg2 += (1f - gg2) * ring; bb2 += (1f - bb2) * ring;
+                    }
+                    // waiting nest: a rising water level line inside the pool (fill 0..1)
+                    if (state == 0 && fill > 0.02f && fill < 0.98f)
+                    {
+                        float lvlY = cy + R * 0.70f - fill * R * 1.40f;
+                        float wob = MathUtil.Sin(px01 * 0.22f + t * 3.2f) * 1.6f;
+                        if (y + 0.5f > lvlY + wob)
+                        {
+                            rr2 += (0.30f - rr2) * 0.28f; gg2 += (0.88f - gg2) * 0.24f; bb2 += (1f - bb2) * 0.22f;
+                        }
+                        float lineK = MathUtil.Clamp01(1f - Math.Abs(y + 0.5f - (lvlY + wob)) / 1.7f);
+                        rr2 += (0.86f - rr2) * lineK * 0.85f; gg2 += (0.99f - gg2) * lineK * 0.85f; bb2 += (1f - bb2) * lineK * 0.85f;
+                    }
+                    // soft anti-aliased inner edge where water meets the frame
+                    float inK = MathUtil.Clamp01((0.70f - m) / 0.045f);
+                    c.Blend(x, y, new Rgba(rr2, gg2, bb2, 1f), inK);
+                }
+            }
+        }
     }
 }

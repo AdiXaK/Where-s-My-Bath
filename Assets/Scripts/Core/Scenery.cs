@@ -65,6 +65,19 @@ namespace Swompi.Core
             for (int i = 0; i < n; i++)
                 if (mat[i] == (byte)MatId.Water) waterCount++;
             bool measured = waterCount > 300 && H * py == 720 && W * px == 480;
+            // The traced 1-1 plumbing sprite sits at fixed design coordinates — only valid when the
+            // faucet cells are exactly where the reference level puts them.
+            {
+                int fMinX = int.MaxValue, fMaxX = -1, fMinY = int.MaxValue, fMaxY = -1;
+                for (int cy = 0; cy < H; cy++)
+                    for (int cx = 0; cx < W; cx++)
+                        if (sp[cy * W + cx] == (byte)SpecialId.Faucet)
+                        {
+                            if (cx < fMinX) fMinX = cx; if (cx > fMaxX) fMaxX = cx;
+                            if (cy < fMinY) fMinY = cy; if (cy > fMaxY) fMaxY = cy;
+                        }
+                LastTerrainMeasured = measured && fMinX == 57 && fMaxX == 73 && fMinY == 68 && fMaxY == 85;
+            }
 
             // cells hugging the porthole zone: the map's 'b' shape is a coarse circle, so the
             // cells that fill the gaps around it must read as rock, never as dirt or cave.
@@ -110,7 +123,7 @@ namespace Swompi.Core
                     else if (m == (byte)MatId.Air)
                     {
                         if (sp[i] == (byte)SpecialId.Faucet) k = 5;
-                        else if (zone[i] == 1) k = 5;
+                        else if (zone[i] == 1) k = 1;      // duck nest: dirt base, the nest sprite goes on top
                         else k = 0;
                     }
                     else if (m == (byte)MatId.Dirt) k = 1;
@@ -154,11 +167,11 @@ namespace Swompi.Core
                     }
                     else
                     {
-                        float ty = (float)y / Ch;
-                        dst[o] = B(Cav1.R + (Cav2.R - Cav1.R) * ty);
-                        dst[o + 1] = B(Cav1.G + (Cav2.G - Cav1.G) * ty);
-                        dst[o + 2] = B(Cav1.B + (Cav2.B - Cav1.B) * ty);
-                        dst[o + 3] = 255;
+                        // open air / faucet cells: the brick back wall
+                        Canvas wall = WallCanvas;
+                        int wx = x < wall.W ? x : wall.W - 1, wy = y < wall.H ? y : wall.H - 1;
+                        int wi = (wy * wall.W + wx) * 4;
+                        dst[o] = wall.Px[wi]; dst[o + 1] = wall.Px[wi + 1]; dst[o + 2] = wall.Px[wi + 2]; dst[o + 3] = 255;
                     }
                 }
             }
@@ -171,8 +184,9 @@ namespace Swompi.Core
             DirtRims(c, cls);
             // ---- 5) cistern bricks (rounded bricks, mortar, drips into the water)
             BrickJoints(c, cls);
-            // ---- 6) plumbing drawn over the rock / bucket area ---------------
-            if (measured) PaintPlumbing(c, cls);
+            // ---- 6) damp stain on the rock under the bucket (the pipe assembly itself is a
+            //         separate baked sprite, see PlumbingSprite) ------------------------
+            if (measured) PaintStain(c);
         }
 
         // ------------------------------------------------------------------
@@ -348,7 +362,7 @@ namespace Swompi.Core
                             if (dd > 10) continue;
                             byte k = cls[ny * W + nx];
                             if (k == 6) waterNear = true;
-                            else if (k == 0 || k == 5) airNear = true;
+                            else if (k == 0) airNear = true;
                         }
                     }
                     if (waterNear)
@@ -691,13 +705,136 @@ namespace Swompi.Core
             DLine(c, x0 - nx * w * 0.24f, y0 - ny * w * 0.24f, x1 - nx * w * 0.24f, y1 - ny * w * 0.24f, w * 0.28f, hi);
         }
 
-        static void PaintPlumbing(Canvas c, byte[] cls)
-        {
-            // --- soft grey stain on the rock under the bucket (design 190..265 x 292..345) ---
-            c.FillEllipse(226f * 1.5f, 318f * 1.5f, 34f * 1.5f, 27f * 1.5f, new Rgba(0.475f, 0.510f, 0.557f, 0.50f));
-            c.FillEllipse(236f * 1.5f, 326f * 1.5f, 24f * 1.5f, 18f * 1.5f, new Rgba(0.475f, 0.510f, 0.557f, 0.38f));
-            c.FillEllipse(214f * 1.5f, 306f * 1.5f, 16f * 1.5f, 12f * 1.5f, new Rgba(0.50f, 0.53f, 0.58f, 0.30f));
+        /// <summary>True when the last BuildTerrain painted the traced 1-1 layout (fixed plumbing
+        /// coordinates apply); custom levels place the plumbing sprite on their own faucet cells.</summary>
+        public static bool LastTerrainMeasured;
 
+        // ------------------------------------------------------------------
+        //  Back wall: the dark teal brick wall that shows through the cut dirt
+        //  (and in open air).  Baked once as a field-sized layer; RenderLevel
+        //  copies pixels from it for every dug cell instead of the old black cave.
+        // ------------------------------------------------------------------
+        static Canvas wallCanvas;
+
+        public static Canvas WallCanvas
+        {
+            get
+            {
+                if (wallCanvas == null) wallCanvas = BuildWall(Theme.FieldW, Theme.FieldH);
+                return wallCanvas;
+            }
+        }
+
+        static Canvas BuildWall(int W, int H)
+        {
+            var c = new Canvas(W, H);
+            byte[] d = c.Px;
+            const int BH = 19, BW = 52, GAP = 2;       // brick row height / length / mortar width (field px)
+            // palette sampled from the 1-1 reference back wall (mean #174a4e, mortar #032d2c)
+            Rgba[] tones =
+            {
+                new Rgba(0.038f, 0.262f, 0.278f),   // teal
+                new Rgba(0.050f, 0.300f, 0.310f),   // lighter teal
+                new Rgba(0.028f, 0.215f, 0.230f),   // dark
+                new Rgba(0.045f, 0.290f, 0.355f),   // blue accent
+                new Rgba(0.034f, 0.240f, 0.255f),
+                new Rgba(0.070f, 0.330f, 0.325f),   // green-teal
+            };
+            Rgba mortar = new Rgba(0.006f, 0.115f, 0.120f);
+            Rgba lit = new Rgba(0.115f, 0.430f, 0.430f);
+            Rgba shade = new Rgba(0.010f, 0.140f, 0.150f);
+            for (int y = 0; y < H; y++)
+            {
+                int r = y / BH;
+                int ly = y - r * BH;
+                int shift = (r & 1) == 0 ? 0 : BW / 2;
+                for (int x = 0; x < W; x++)
+                {
+                    int lx = (x + shift) % BW;
+                    int bx = (x + shift) / BW;
+                    float hv = Noise.Hash(bx, r, 517);
+                    float tone = Noise.Hash(bx, r, 521);
+                    Rgba face = tones[(int)(tone * tones.Length) % tones.Length];
+                    bool isMortar = ly < GAP || lx < GAP;
+                    if (!isMortar)
+                    {
+                        // softly rounded brick corners
+                        if (lx < GAP + 2 && ly < GAP + 2) { int qx = GAP + 2 - lx, qy = GAP + 2 - ly; if (qx * qx + qy * qy > 5) isMortar = true; }
+                        else if (lx < GAP + 2 && ly >= BH - 2) { int qx = GAP + 2 - lx, qy = ly - (BH - 2) + 1; if (qx * qx + qy * qy > 5) isMortar = true; }
+                    }
+                    float rr, gg, bb;
+                    if (isMortar)
+                    {
+                        rr = mortar.R; gg = mortar.G; bb = mortar.B;
+                    }
+                    else
+                    {
+                        rr = face.R; gg = face.G; bb = face.B;
+                        float k;
+                        if (ly < GAP + 2) { k = 0.50f; rr += (lit.R - rr) * k; gg += (lit.G - gg) * k; bb += (lit.B - bb) * k; }
+                        else if (ly >= BH - 4) { k = 0.42f; rr += (shade.R - rr) * k; gg += (shade.G - gg) * k; bb += (shade.B - bb) * k; }
+                        else if (lx < GAP + 2) { k = 0.20f; rr += (lit.R - rr) * k; gg += (lit.G - gg) * k; bb += (lit.B - bb) * k; }
+                        else if (lx >= BW - 3) { k = 0.28f; rr += (shade.R - rr) * k; gg += (shade.G - gg) * k; bb += (shade.B - bb) * k; }
+                        // per-brick variation: a few bright accent bricks and a few sunken dark ones
+                        if (hv > 0.84f) { k = 0.30f; rr += (lit.R - rr) * k; gg += (lit.G - gg) * k; bb += (lit.B - bb) * k; }
+                        else if (hv < 0.14f) { k = 0.25f; rr += (shade.R - rr) * k; gg += (shade.G - gg) * k; bb += (shade.B - bb) * k; }
+                        float grain = (Noise.Hash(x, y, 523) - 0.5f) * 0.022f;
+                        rr += grain; gg += grain; bb += grain;
+                    }
+                    int o = (y * W + x) * 4;
+                    d[o] = B(rr); d[o + 1] = B(gg); d[o + 2] = B(bb); d[o + 3] = 255;
+                }
+            }
+            return c;
+        }
+
+        static Canvas plumbingSprite;
+        static int pbx, pby, pbw, pbh;
+
+        /// <summary>The whole pipe assembly (bucket, collar, pipe run, elbow hood, stub, flanges)
+        /// baked once into one transparent 480x720 sprite in the traced 1-1 design coordinates.</summary>
+        public static Canvas PlumbingSprite
+        {
+            get
+            {
+                if (plumbingSprite == null)
+                {
+                    plumbingSprite = new Canvas(Theme.FieldW, Theme.FieldH);
+                    PaintPlumbing(plumbingSprite);
+                    // tight bounding box of the opaque pixels so the per-frame blit stays small
+                    int minX = plumbingSprite.W, minY = plumbingSprite.H, maxX = -1, maxY = -1;
+                    byte[] px = plumbingSprite.Px;
+                    for (int y = 0; y < plumbingSprite.H; y++)
+                        for (int x = 0; x < plumbingSprite.W; x++)
+                            if (px[(y * plumbingSprite.W + x) * 4 + 3] != 0)
+                            {
+                                if (x < minX) minX = x; if (x > maxX) maxX = x;
+                                if (y < minY) minY = y; if (y > maxY) maxY = y;
+                            }
+                    if (maxX < 0) { pbx = pby = pbw = pbh = 0; }
+                    else { pbx = minX; pby = minY; pbw = maxX - minX + 1; pbh = maxY - minY + 1; }
+                }
+                return plumbingSprite;
+            }
+        }
+
+        /// <summary>Bounding box of PlumbingSprite in sprite pixels.</summary>
+        public static void PlumbingBounds(out int x, out int y, out int w, out int h)
+        {
+            Canvas _ = PlumbingSprite;     // make sure the sprite is baked
+            x = pbx; y = pby; w = pbw; h = pbh;
+        }
+
+        static void PaintStain(Canvas c)
+        {
+            // --- soft damp stain on the rock under the bucket (design 190..265 x 292..345) ---
+            c.FillEllipse(226f * 1.5f, 318f * 1.5f, 34f * 1.5f, 27f * 1.5f, new Rgba(0.475f, 0.510f, 0.557f, 0.34f));
+            c.FillEllipse(236f * 1.5f, 326f * 1.5f, 24f * 1.5f, 18f * 1.5f, new Rgba(0.475f, 0.510f, 0.557f, 0.26f));
+            c.FillEllipse(214f * 1.5f, 306f * 1.5f, 16f * 1.5f, 12f * 1.5f, new Rgba(0.50f, 0.53f, 0.58f, 0.22f));
+        }
+
+        static void PaintPlumbing(Canvas c)
+        {
             // --- main pipe: collar (190,262) -> bend (216,249) -> (246,244) -> hood (270,232)
             //     and hood exit (300,236) -> (316,262) -> off the right edge at (319,272)
             Rgba edge = PipeEdge, body = PipeBody, hi = PipeHi, lo = PipeLo;
