@@ -736,7 +736,7 @@ namespace Swompi.Core
 
             // title text
             string a1 = "ГДЕ МОЯ ВОДА?";
-            string a2 = "Приключения крокодильчика Свомпи";
+            string a2 = "Приключения крокодильчика";
             float ty = 84f - (1f - ease) * 20f;
             // shadow
             TextDraw.Draw(c, Fonts.Title, a1, VW * 0.5f + 5f, ty + 6f, new Rgba(0f, 0f, 0f, 0.4f), 1.02f, TextAlign.Center);
@@ -786,7 +786,7 @@ namespace Swompi.Core
                 TextDraw.Draw(c, Fonts.Title, a1, cx + MathUtil.Cos(ang) * 6f, 38f + bob + MathUtil.Sin(ang) * 6f, outline, 1.12f, TextAlign.Center);
             }
             TextDraw.Draw(c, Fonts.Title, a1, cx, 38f + bob, tc, 1.12f, TextAlign.Center);
-            TextDraw.Draw(c, Fonts.Bold, "Приключения крокодильчика Свомпи", cx, 140f, new Rgba(0.72f, 0.93f, 1f), 0.72f, TextAlign.Center, 0.5f, 2f);
+            TextDraw.Draw(c, Fonts.Bold, "Приключения крокодильчика", cx, 140f, new Rgba(0.72f, 0.93f, 1f), 0.72f, TextAlign.Center, 0.5f, 2f);
 
             // Swompi hero on the left, decorative duck on the right
             Art.DrawSwompi(c, 250f, 500f, 1.05f, 0.86f, t, 0.5f + 0.5f * MathUtil.Sin(t * 2.2f), 0f, true, t);
@@ -1006,7 +1006,7 @@ namespace Swompi.Core
             // row 2: bath
             Art.DrawSwompi(c, xIcon, y + 16f, 0.26f, 1f, t, 0.7f, 0f, false, t);
             TextDraw.Draw(c, Fonts.Bold, "Наполни ванную", xText, y - 10f, Theme.TextDark, 0.6f, TextAlign.Left);
-            TextDraw.DrawWrapped(c, Fonts.Text, "Свомпи очень любит купаться. Доведи до его ванной нужное количество чистой воды.", xText, y + 22f, 760f, Theme.TextSoft, 0.5f, TextAlign.Left, 1.12f);
+            TextDraw.DrawWrapped(c, Fonts.Text, "Крокодил очень любит купаться. Доведи до его ванной нужное количество чистой воды.", xText, y + 22f, 760f, Theme.TextSoft, 0.5f, TextAlign.Left, 1.12f);
             y += 82f;
 
             // row 3: ducks & poison & items
@@ -1159,7 +1159,7 @@ namespace Swompi.Core
 
             Art.DrawSwompi(c, cx - 190f, 330f, 0.42f, 0.12f, t, 0f, 1f, false, t);
             string msg = Sim != null && Sim.LoseReason == LoseReason.PoisonInBath
-                ? "Яд попал в ванную Свомпи! Нужно было отвести его в решётку."
+                ? "Яд попал в ванную! Нужно было отвести его в решётку."
                 : "Вода закончилась, а ванная так и не наполнилась. Попробуй другой путь!";
             TextDraw.DrawWrapped(c, Fonts.Bold, msg, cx - 70f, 264f, 360f, Theme.TextDark, 0.5f, TextAlign.Center, 1.18f);
             string tip = Sim != null && Sim.LoseReason == LoseReason.PoisonInBath
