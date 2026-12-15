@@ -98,6 +98,37 @@ namespace Swompi.Core
                         }
                 }
 
+            // The porthole sprite paints a true circle; the coarse 'b' cells of the map leave small
+            // pockets of dirt/air under that circle's rim.  Measure the room circle (same bbox as
+            // RenderLevel.RoomBounds) and force every cell under it to plain rock.
+            {
+                int rMinX = int.MaxValue, rMaxX = -1, rMinY = int.MaxValue, rMaxY = -1;
+                for (int y = 0; y < H; y++)
+                    for (int x = 0; x < W; x++)
+                        if (sp[y * W + x] == (byte)SpecialId.Room)
+                        {
+                            if (x < rMinX) rMinX = x; if (x > rMaxX) rMaxX = x;
+                            if (y < rMinY) rMinY = y; if (y > rMaxY) rMaxY = y;
+                        }
+                if (rMaxX >= 0)
+                {
+                    float rcx = (rMinX + rMaxX + 1) * 0.5f * px;                  // field px from left
+                    float rcyBottom = (rMinY + rMaxY + 1) * 0.5f * py;            // px from the bottom
+                    float rw = (rMaxX - rMinX + 1) * 0.5f * px, rh = (rMaxY - rMinY + 1) * 0.5f * py;
+                    float rr = rw < rh ? rw : rh;
+                    float lim = rr + 16f;                                          // covers the sprite halo + cell corners
+                    for (int cy = 0; cy < H; cy++)
+                    {
+                        float dy = (cy + 0.5f) * py - rcyBottom;
+                        for (int cx = 0; cx < W; cx++)
+                        {
+                            float dx = (cx + 0.5f) * px - rcx;
+                            if (dx * dx + dy * dy <= lim * lim) roomHalo[cy * W + cx] = 1;
+                        }
+                    }
+                }
+            }
+
             // ---- per-pixel class masks from the cell grid ----------------
             //  0 air/cave, 1 dirt, 2 rock, 3 brick, 4 room-behind, 5 other, 6 water
             byte[] cls = new byte[Cw * Ch];
@@ -430,7 +461,9 @@ namespace Swompi.Core
         {
             int Cw = c.W, Ch = c.H;
             byte[] isRock = new byte[Cw * Ch];
-            for (int i = 0; i < cls.Length; i++) isRock[i] = cls[i] == 2 ? (byte)1 : (byte)0;
+            // the porthole zone and its halo are painted as rock too: they must not carve a
+            // bevel/outline ring around the room (the room sprite brings its own round silhouette)
+            for (int i = 0; i < cls.Length; i++) isRock[i] = (cls[i] == 2 || cls[i] == 4) ? (byte)1 : (byte)0;
             // distance (px) from the rock boundary; boundary = anything not rock
             int[] dist = new int[Cw * Ch];
             for (int i = 0; i < dist.Length; i++) dist[i] = isRock[i] == 0 ? 0 : 99;
@@ -440,10 +473,15 @@ namespace Swompi.Core
                 for (int x = 0; x < Cw; x++)
                 {
                     if (isRock[row + x] == 0) continue;
-                    if (x == 0 || y == 0) { dist[row + x] = 1; continue; }
+                    // the screen edges are not rock borders (the reference has no outline there)
                     int d = dist[row + x];
-                    int d1 = dist[row + x - 1] + 1, d2 = dist[row - Cw + x] + 1, d3 = dist[row - Cw + x - 1] + 1;
-                    if (d1 < d) d = d1; if (d2 < d) d = d2; if (d3 < d) d = d3;
+                    if (x > 0)
+                    {
+                        int d1 = dist[row + x - 1] + 1;
+                        if (d1 < d) d = d1;
+                        if (y > 0) { int d3 = dist[row - Cw + x - 1] + 1; if (d3 < d) d = d3; }
+                    }
+                    if (y > 0) { int d2 = dist[row - Cw + x] + 1; if (d2 < d) d = d2; }
                     if (d > 12) d = 12;
                     dist[row + x] = d;
                 }
@@ -454,12 +492,16 @@ namespace Swompi.Core
                 for (int x = Cw - 1; x >= 0; x--)
                 {
                     if (isRock[row + x] == 0) continue;
-                    if (x == Cw - 1 || y == Ch - 1) { dist[row + x] = 1; continue; }
-                    int d = dist[row + x];
-                    int d1 = dist[row + x + 1] + 1, d2 = dist[row + Cw + x] + 1, d3 = dist[row + Cw + x + 1] + 1;
-                    if (d1 < d) d = d1; if (d2 < d) d = d2; if (d3 < d) d = d3;
-                    if (d > 12) d = 12;
-                    dist[row + x] = d;
+                    int d2b = dist[row + x];
+                    if (x < Cw - 1)
+                    {
+                        int d1 = dist[row + x + 1] + 1;
+                        if (d1 < d2b) d2b = d1;
+                        if (y < Ch - 1) { int d3 = dist[row + Cw + x + 1] + 1; if (d3 < d2b) d2b = d3; }
+                    }
+                    if (y < Ch - 1) { int d2 = dist[row + Cw + x] + 1; if (d2 < d2b) d2b = d2; }
+                    if (d2b > 12) d2b = 12;
+                    dist[row + x] = d2b;
                 }
             }
             // craters: dark discs (#62548f) with a pale crescent on the upper-left side (#9d94d0);

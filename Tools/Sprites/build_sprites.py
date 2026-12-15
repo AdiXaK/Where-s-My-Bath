@@ -5,7 +5,7 @@ Swompi.Core.CrocSprites.
 
     python3 Tools/Sprites/build_sprites.py
 
-Inputs  Tools/Sprites/raw/<frame>.png   (generated frames on a #FF00FF key, 1408x768)
+Inputs  Tools/Sprites/raw/<frame>.png   (generated frames on a #FF00FF key, 1098x976)
         Tools/Sprites/frames/<name>.png (used instead of raw/ when raw/ is absent)
 Writes  Tools/Sprites/frames/<name>.png   keyed, aligned frames (all the same size, 192 px tall)
         Assets/Resources/Sprites/croc.bytes   atlas blob for the game (deflated RGBA)
@@ -32,13 +32,13 @@ DOCS = os.path.join(ROOT, 'Docs', 'sprites')
 
 # frame name -> raw generation file (order = CrocSprites.Idle0 .. Sad1)
 FRAMES = [
-    ('idle0',  'croc_idle_a.png'),    # relaxed idle
-    ('idle1',  'croc_breath.png'),    # breathing in (chest fuller)
-    ('blink',  'croc_blink.png'),     # eyes closed
-    ('happy0', 'croc_happy_a.png'),   # laughing, tongue out
-    ('happy1', 'croc_happy_b.png'),   # cheering, arms up
-    ('sad0',   'croc_sad_a.png'),     # drooping, sad eyes
-    ('sad1',   'croc_sad_b.png'),     # crying, tear
+    ('idle0',  'orig_croc_clean.png'),   # original pose: hunched, snout down-left, hand to the tap
+    ('idle1',  'orig_croc_breath.png'),  # breathing in (belly fuller)
+    ('blink',  'orig_croc_blink.png'),   # eyes closed
+    ('happy0', 'orig_croc_happy.png'),   # laughing, open toothy mouth
+    ('happy1', 'orig_croc_cheer.png'),   # cheering, fist up, tail wagging
+    ('sad0',   'orig_croc_sad.png'),     # drooping, sad eyes
+    ('sad1',   'orig_croc_tear.png'),    # crying, tear rolling down
 ]
 
 TARGET_H = 192          # final cell height in sprite px

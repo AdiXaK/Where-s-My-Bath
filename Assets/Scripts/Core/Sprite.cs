@@ -1130,10 +1130,11 @@ namespace Swompi.Core
         }
 
         // design-space anchor: frame pixel (Fx, Fy) lands on design (Ax, Ay);
-        // frame px -> design px factor Ds keeps the sprite the same size as the trace.
-        const float Ax = 165.0f, Ay = 441.0f;     // feet baseline centre (design px)
-        const float Fx = 150.0f, Fy = 188.0f;     // same point inside the sprite cell
-        const float Ds = 0.397f;                  // design px per sprite px
+        // frame px -> design px factor Ds keeps the sprite the same size as the trace
+        // (the original pose: hunched, snout down-left, hand reaching the tap at x~121).
+        const float Ax = 160.5f, Ay = 434.5f;     // feet baseline centre (design px)
+        const float Fx = 100.0f, Fy = 160.0f;     // same point inside the sprite cell (183x169)
+        const float Ds = 0.4067f;                 // design px per sprite px
         float sc = Ds * k;                        // canvas px per sprite px
         float dx = X(Ax) - Fx * sc;
         float dy = Y(Ay + bob) - Fy * sc;
