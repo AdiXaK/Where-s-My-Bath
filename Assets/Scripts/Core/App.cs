@@ -488,10 +488,10 @@ namespace Swompi.Core
                     {
                         int next = CurrentLevel + 1;
                         if (next < Levels.Count) { PlaySfx(SfxId.Click); StartLevel(next); }
-                        else { PlaySfx(SfxId.Click); GoToMenu(); OpenLevelSelectAfterMenu(); }
+                        else { PlaySfx(SfxId.Click); OpenLevelSelect(); }
                     }
                     else if (clicked == 302 && popupT > 0.4f) { ShowPauseMenu = false; Popup = ResultPopup.None; RestartCurrent(); }
-                    else if (clicked == 303 && popupT > 0.4f) { PlaySfx(SfxId.Click); GoToMenu(); }
+                    else if (clicked == 303 && popupT > 0.4f) { PlaySfx(SfxId.Click); OpenLevelSelect(); }
                 }
                 else
                 {
@@ -504,9 +504,9 @@ namespace Swompi.Core
             }
 
             // HUD buttons (always hit-testable, even while simulation plays)
-            AddButton(201, 0, VW - 86f, 30f, 72f, 60f, ButtonStyle.Dark, "", IconId.MenuList, true, 0.5f);
-            AddButton(202, 0, VW - 170f, 30f, 72f, 60f, ButtonStyle.Dark, "", IconId.Restart, true, 0.5f);
-            //  (HUD button row sits to the right of the field edge; field width leaves 112 px on each side)
+            // HUD buttons exactly where the original puts them (top right of the portrait field)
+            AddButton(201, 0, Theme.FieldX + 388f, 12f, 78f, 36f, ButtonStyle.Cyan, "Пауза", IconId.None, true, 0.40f);
+            AddButton(202, 0, Theme.FieldX + 326f, 10f, 44f, 44f, ButtonStyle.Cyan, "", IconId.Restart, true, 0.5f);
 
             // digging input
             float vx = mouseX, vy = mouseY;
@@ -532,7 +532,7 @@ namespace Swompi.Core
             if (!onButton && pointerActive && inField)
             {
                 if (press || !wasPrevHeld) lastDig = worldPos;
-                float radius = 0.48f;
+                float radius = 5.0f;   // digging brush in cells (~20 px on the field)
                 int dug;
                 if (press || !wasDraggingDig) dug = Sim.DigCircle(worldPos, radius);
                 else dug = Sim.DigSegment(lastDig, worldPos, radius);
@@ -597,15 +597,16 @@ namespace Swompi.Core
 
         public Vec2 ScreenToWorld(float vx, float vy)
         {
-            float sx = (vx - Theme.FieldX) / Theme.Tile;
-            float sy = (Theme.FieldY + Theme.FieldH - vy) / Theme.Tile;
+            // cell coordinates: one cell = Simulation.CellPx pixels, y points up
+            float sx = (vx - Theme.FieldX) / Simulation.CellPx;
+            float sy = (Theme.FieldY + Theme.FieldH - vy) / Simulation.CellPx;
             return new Vec2(sx, sy);
         }
 
         public Vec2 WorldToScreen(float wx, float wy)
         {
-            int H = Sim != null ? Sim.Height : 13;
-            return new Vec2(Theme.FieldX + wx * Theme.Tile, Theme.FieldY + (H - wy) * Theme.Tile);
+            int H = Sim != null ? Sim.Height : 180;
+            return new Vec2(Theme.FieldX + wx * Simulation.CellPx, Theme.FieldY + (H - wy) * Simulation.CellPx);
         }
 
         void AddButton(int id, int param, float x, float y, float w, float h, ButtonStyle style, string label, IconId icon, bool enabled, float labelScale)
@@ -630,10 +631,10 @@ namespace Swompi.Core
             float cx = VW * 0.5f;
             if (Popup == ResultPopup.Win)
             {
-                bool hasNext = CurrentLevel + 1 < Levels.Count;
-                AddButton(302, 0, cx - 312f, 516f, 196f, 74f, ButtonStyle.Yellow, "Заново", IconId.Restart, true, 0.5f);
-                AddButton(303, 0, cx - 98f, 516f, 196f, 74f, ButtonStyle.Dark, "В меню", IconId.MenuList, true, 0.48f);
-                AddButton(301, 0, cx + 116f, 516f, 196f, 74f, ButtonStyle.Green, hasNext ? "Далее" : "Наверх", hasNext ? IconId.Play : IconId.Check, true, 0.52f);
+                // results screen buttons in the original's layout: Replay | Next, Levels below
+                AddButton(302, 0, 424f, 518f, 200f, 56f, ButtonStyle.Cyan, "Заново", IconId.None, true, 0.50f);
+                AddButton(301, 0, 656f, 518f, 200f, 56f, ButtonStyle.Cyan, "Далее", IconId.None, true, 0.50f);
+                AddButton(303, 0, 540f, 597f, 200f, 56f, ButtonStyle.Cyan, "Уровни", IconId.None, true, 0.50f);
             }
             else
             {
@@ -942,27 +943,25 @@ namespace Swompi.Core
             {
                 for (int x = 0; x < W; x++)
                 {
-                    char ch = def.TileAt(x, y);
+                    char ch = def.CellAt(x, y);
                     float px = ox + x * cell, py = oy + (H - 1 - y) * cell;
                     Rgba col;
                     switch (ch)
                     {
-                        case '#': col = new Rgba(0.23f, 0.33f, 0.43f); break;
-                        case ' ': col = new Rgba(0.62f, 0.42f, 0.26f); break;
-                        case '.': col = new Rgba(0.1f, 0.17f, 0.21f); break;
-                        case 'b': col = new Rgba(0.88f, 0.94f, 0.92f); break;
-                        case 'B': col = new Rgba(0.4f, 0.8f, 0.95f); break;
+                        case '#': col = new Rgba(0.07f, 0.25f, 0.25f); break;
+                        case 'R': col = new Rgba(0.48f, 0.42f, 0.68f); break;
+                        case ' ': col = new Rgba(0.71f, 0.42f, 0.21f); break;
+                        case '.': col = new Rgba(0.08f, 0.07f, 0.06f); break;
+                        case 'b': col = new Rgba(0.92f, 0.76f, 0.40f); break;
+                        case 'B': col = new Rgba(0.06f, 0.29f, 0.28f); break;
                         case 'S': col = new Rgba(0.3f, 0.72f, 0.98f); break;
                         case 'P': col = new Rgba(0.7f, 0.35f, 0.95f); break;
-                        case 'w': col = new Rgba(0.3f, 0.72f, 0.98f); break;
+                        case 'w': col = new Rgba(0.2f, 0.85f, 0.97f); break;
                         case 'p': col = new Rgba(0.7f, 0.35f, 0.95f); break;
                         case 'D': col = new Rgba(0.55f, 0.62f, 0.68f); break;
-                        case 'G': col = new Rgba(0.95f, 0.7f, 0.2f); break;
-                        case 't': col = new Rgba(0.98f, 0.82f, 0.3f); break;
-                        case '/': col = new Rgba(1f, 0.55f, 0.25f); break;
-                        case '*': col = new Rgba(1f, 0.86f, 0.25f); break;
+                        case '*': col = new Rgba(0.95f, 0.65f, 0.74f); break;
                         case 'O': col = new Rgba(0.2f, 0.12f, 0.05f); break;
-                        default: col = new Rgba(0.1f, 0.17f, 0.21f); break;
+                        default: col = new Rgba(0.08f, 0.07f, 0.06f); break;
                     }
                     c.FillRect(px, py, px + cell - 0.4f, py + cell - 0.4f, col);
                 }
@@ -1038,19 +1037,31 @@ namespace Swompi.Core
         void RenderPlaying(Canvas c)
         {
             float t = time;
+            if (Popup == ResultPopup.Win)
+            {
+                // victory: the original replaces the level with the results curtain
+                RenderWinPopup(c, t);
+                return;
+            }
+
             View.Render(c, t, TouchMode, paused);
 
-            // hint bar at the bottom (fades out after a few seconds or when solved)
+            // brown tutorial panel with the hint (fades out after a few seconds)
             DrawBottomHint(c, t);
 
-            // HUD buttons on the right
+            // HUD buttons (drawn like the original's cyan Pause pill and round Restart button)
             for (int i = 0; i < buttons.Count; i++)
             {
                 UiButton b = buttons[i];
-                if (b.Id == 201 || b.Id == 202)
+                if (b.Id == 201)
                 {
                     float hov = hoverId == b.Id ? 1f : 0f;
-                    Ui.DrawIconButton(c, b.X + b.W * 0.5f, b.Y + b.H * 0.5f, 29f, b.Icon, hov, 0f, t);
+                    DrawPausePill(c, b, hov, t);
+                }
+                else if (b.Id == 202)
+                {
+                    float hov = hoverId == b.Id ? 1f : 0f;
+                    DrawRestartDisc(c, b, hov, t);
                 }
             }
 
@@ -1070,64 +1081,188 @@ namespace Swompi.Core
                 return;
             }
 
-            if (Popup == ResultPopup.Win) RenderWinPopup(c, t);
-            else if (Popup == ResultPopup.Lose) RenderLosePopup(c, t);
+            if (Popup == ResultPopup.Lose) RenderLosePopup(c, t);
+        }
+
+        void DrawPausePill(Canvas c, UiButton b, float hov, float t)
+        {
+            float cx = b.X + b.W * 0.5f, cy = b.Y + b.H * 0.5f;
+            float hw = b.W * 0.5f, hh = b.H * 0.5f;
+            Rgba top = Ui.Lighten(Theme.BtnCyan, 0.45f + 0.15f * hov);
+            Rgba bot = Ui.Lighten(Theme.BtnCyan, 0.05f * hov);
+            c.FillRoundedRect(cx, cy + 3f, hw + 1f, hh + 1f, hh, new Rgba(0f, 0f, 0f, 0.35f));
+            c.FillRoundedRect(cx, cy, hw + 2.5f, hh + 2.5f, hh + 2.5f, Theme.BtnCyanDark);
+            c.FillRoundedRectGradient(cx, cy, hw, hh, hh, top, bot);
+            c.FillRoundedRect(cx, cy - hh * 0.42f, hw - 5f, hh * 0.34f, hh * 0.4f, new Rgba(1f, 1f, 1f, 0.25f));
+            float sc = b.LabelScale > 0f ? b.LabelScale : 0.4f;
+            float ty = cy - Fonts.Bold.LineHeight * sc * 0.5f + 1f;
+            TextDraw.Draw(c, Fonts.Bold, b.Label, cx, ty, Theme.TextLight, sc, TextAlign.Center, 0.45f, 1.6f);
+        }
+
+        void DrawRestartDisc(Canvas c, UiButton b, float hov, float t)
+        {
+            float cx = b.X + b.W * 0.5f, cy = b.Y + b.H * 0.5f;
+            float r = b.W * 0.5f;
+            c.FillCircle(cx, cy + 2.5f, r + 1f, new Rgba(0f, 0f, 0f, 0.35f));
+            c.FillCircle(cx, cy, r + 2f, Theme.BtnCyanDark);
+            c.FillEllipseGradient(cx, cy, r, r, Ui.Lighten(Theme.BtnCyan, 0.45f + 0.15f * hov), Ui.Lighten(Theme.BtnCyan, 0.05f * hov));
+            c.FillCircle(cx, cy - r * 0.30f, r * 0.58f, new Rgba(1f, 1f, 1f, 0.14f));
+            Ui.DrawIcon(c, IconId.Restart, cx, cy, r * 1.35f, Theme.TextLight, t);
         }
 
         void DrawBottomHint(Canvas c, float t)
         {
-            if (Sim == null || Sim.State != SimState.Playing) return;
+            if (Sim == null || Sim.State != SimState.Playing || Popup != ResultPopup.None || ShowPauseMenu) return;
             if (View.HintAlpha <= 0.02f || string.IsNullOrEmpty(Def().Hint)) return;
             float a = View.HintAlpha;
-            float hw = 430f, hh = 24f;
-            float cx = VW * 0.5f, cy = VH + 44f - MathUtil.Smooth(MathUtil.Clamp01((t) / 0.25f)) * 0f; // fixed at bottom
-            cy = 710f - 26f;
-            c.FillRoundedRect(cx, cy + 2f, hw + 4f, hh + 4f, 22f, new Rgba(0f, 0f, 0f, 0.35f * a));
-            c.FillRoundedRect(cx, cy, hw, hh, 20f, new Rgba(0.06f, 0.12f, 0.16f, 0.86f * a));
-            Ui.DrawIcon(c, IconId.Droplet, cx - hw + 28f, cy, 22f, Ui.A(Theme.WaterTop, a), t);
-            TextDraw.Draw(c, Fonts.Text, Def().Hint, cx + 10f, cy - 15f, new Rgba(1f, 1f, 1f, 0.95f * a), 0.44f, TextAlign.Center);
+            // the brown tutorial panel of the original: orig (9,95)-(134,192) -> field px (13,142)-(201,288)
+            float x0 = Theme.FieldX + 13f, y0 = 142f, x1 = Theme.FieldX + 202f, y1 = 288f;
+            c.FillRect(x0 + 3f, y0 + 3f, x1 + 3f, y1 + 3f, new Rgba(0f, 0f, 0f, 0.16f * a));
+            c.FillRect(x0, y0, x1, y1, Ui.A(new Rgba(0.30f, 0.17f, 0.08f), a));
+            c.FillRect(x0 + 3f, y0 + 3f, x1 - 3f, y1 - 3f, Ui.A(Theme.HintPanel, a));
+            for (int i = 0; i < 8; i++)
+            {
+                float yy = y0 + 10f + i * 17f;
+                if (i % 2 == 0) c.FillRect(x0 + 5f, yy, x1 - 5f, yy + 6f, new Rgba(0.45f, 0.29f, 0.16f, 0.35f * a));
+                else c.FillRect(x0 + 5f, yy, x1 - 5f, yy + 6f, new Rgba(0.30f, 0.18f, 0.09f, 0.25f * a));
+            }
+            TextDraw.DrawWrapped(c, Fonts.Bold, Def().Hint, x0 + 10f, y0 + 44f, x1 - x0 - 20f, new Rgba(1f, 1f, 1f, a), 0.60f, TextAlign.Center, 1.18f, 0.4f * a);
         }
 
         LevelDef Def() { return Levels.Get(CurrentLevel); }
 
         void RenderWinPopup(Canvas c, float t)
         {
-            float p = MathUtil.Clamp01(popupT / 0.32f);
+            // Victory screen recreated from the original 1-1 results shot: wooden rail with metal rings
+            // and a scalloped header, teal shower curtain with the rating and bonus rows, purple/light/teal
+            // bands, striped glazed wall below and cyan pill buttons.  Everything lives inside the
+            // portrait column (the 480x720 playfield = the original 320x480 screen scaled by 1.5).
+            float p = MathUtil.Clamp01(popupT / 0.35f);
             float ease = 1f - (1f - p) * (1f - p);
-            c.FastRectGradient(0, 0, VW, VH, new Rgba(0.02f, 0.06f, 0.09f, 0.55f * ease), new Rgba(0.02f, 0.06f, 0.09f, 0.55f * ease));
-            float cx = VW * 0.5f, cy = 386f;
-            float sc = 0.8f + 0.2f * ease;
-            Ui.DrawPanel(c, cx, cy, 330f * sc, 218f * sc, 32f);
-            // ribbon
-            c.FillRoundedRect(cx, 180f - (1f - ease) * 30f, 218f, 34f, 22f, new Rgba(0.13f, 0.22f, 0.28f));
-            c.FillRoundedRect(cx, 174f - (1f - ease) * 30f, 214f, 30f, 20f, Theme.BtnGreen);
-            TextDraw.Draw(c, Fonts.Title, "УРОВЕНЬ ПРОЙДЕН!", cx + 1f, 152f - (1f - ease) * 30f, Theme.TextLight, 0.52f, TextAlign.Center, 0.3f, 1.7f);
+            int H = VH;
+            float X = Theme.FieldX, W = Theme.FieldW, S = 1.5f;
+            float a = ease;
+            float X1 = X + W;
 
-            // Swompi happy on the left inside the popup
-            Art.DrawSwompi(c, cx - 200f, 318f, 0.4f, 1f, t, 1f, 0f, true, t);
-            // stars in a row
-            int stars = Sim != null ? Sim.GetStars() : 1;
+            // --- wooden rail (orig y 0..7) ---
+            c.FillRect(X, 0f, X1, 12f, new Rgba(0.40f, 0.24f, 0.03f));
+            for (int i = 0; i < 15; i++)
+            {
+                float x0 = X + i * 32f;
+                c.FillRect(x0 + 1f, 0f, x0 + 31f, 9f, (i & 1) == 0 ? Theme.ResWood : new Rgba(0.74f, 0.47f, 0.16f));
+                c.FillRect(x0 + 1f, 0f, x0 + 31f, 3f, new Rgba(1f, 0.84f, 0.55f, 0.45f));
+            }
+            // --- light valance strip (orig y 7..11) ---
+            c.FillRect(X, 10f, X1, 21f, new Rgba(0.74f, 0.81f, 0.88f));
+            c.FillRect(X, 10f, X1, 14f, new Rgba(0.90f, 0.95f, 1f));
+            c.FillRect(X, 18f, X1, 21f, new Rgba(0.58f, 0.67f, 0.78f));
+            // --- scalloped curtain header peeking under the rail (orig y ~12..20) ---
+            for (int i = 0; i < 15; i++)
+            {
+                float x0 = X + 16f + i * 32f;
+                c.FillCircle(x0, 21f, 12f, new Rgba(0.72f, 0.52f, 0.12f));
+                c.FillCircle(x0, 19f, 10f, new Rgba(0.88f, 0.72f, 0.30f));
+                c.FillCircle(x0, 17f, 6f, new Rgba(0.95f, 0.84f, 0.48f, 0.8f));
+            }
+            // --- teal curtain (orig y 14..146 -> 21..219) ---
+            float curTop = 24f, curB = 219f;
+            Rgba curA = new Rgba(0.133f, 0.365f, 0.451f);
+            Rgba curD = new Rgba(0.070f, 0.271f, 0.353f);
+            c.FillRect(X, curTop, X1, curTop + 2f, curA);
+            c.FillRectGradient(X, curTop + 2f, X1, curB - 2f, curA, curD);
+            // --- curtain folds: period 44.7 orig = 67 virtual, aligned with the rings ---
+            float period = 67f;
+            float tint = 0.5f + 0.5f * a;
+            for (int k = -1; k <= 8; k++)
+            {
+                float fx = X + 3.75f + k * period;
+                c.FillRect(fx - 24f, curTop, fx - 10f, curB, new Rgba(0.08f, 0.29f, 0.37f, 0.35f * tint));
+                c.FillRect(fx - 10f, curTop, fx + 2f, curB, new Rgba(0.05f, 0.22f, 0.30f, 0.55f * tint));
+                c.FillRect(fx + 2f, curTop, fx + 18f, curB, new Rgba(0.22f, 0.50f, 0.59f, 0.62f * tint));
+                c.FillRect(fx + 18f, curTop, fx + 26f, curB, new Rgba(0.08f, 0.29f, 0.37f, 0.30f * tint));
+            }
+            // --- metallic curtain rings hanging over the rail (8 rings, orig x 2.5 + k*44.7) ---
+            for (int k = 0; k < 8; k++)
+            {
+                float rx = X + 3.75f + k * period + 12f;
+                float ry = 19f;
+                c.FillEllipse(rx, ry, 13f, 17f, new Rgba(0.08f, 0.15f, 0.28f));
+                c.FillEllipse(rx, ry, 10.5f, 14.5f, new Rgba(0.52f, 0.67f, 0.86f));
+                c.FillEllipse(rx - 3.5f, ry - 6f, 4.5f, 5.5f, new Rgba(0.90f, 0.96f, 1f, 0.9f));
+                c.FillEllipse(rx, ry + 3f, 6f, 9.5f, new Rgba(0.07f, 0.20f, 0.27f));
+                c.FillEllipse(rx - 2f, ry + 2.5f, 2.2f, 4.5f, new Rgba(0.55f, 0.72f, 0.88f, 0.55f));
+            }
+
+            // --- rating (left block): orig bbox x 42..120, y 46..61 ---
+            string rating = Sim != null ? Sim.Rating : "Отлично!";
+            TextDraw.Draw(c, Fonts.Bold, rating, X + 81f * S, 43f * S, new Rgba(1f, 1f, 1f, a), 0.66f, TextAlign.Center, 0.5f * a, 2.4f);
+            // --- three gold ducks in a row (orig centres 34/84/134, y centre 97) ---
+            float[] duckX = { 30f, 80f, 130f };
             for (int i = 0; i < 3; i++)
             {
-                float sr = i == 1 ? 46f : 38f;
-                float sy = i == 1 ? 286f : 300f;
-                float pop = MathUtil.Clamp01((View.WinTimer - (0.55f + i * 0.38f)) / 0.3f);
-                Ui.DrawStar(c, cx + 70f + (i - 1) * 104f, sy, sr, i < View.StarsShown || (WinTimerDone() && i < stars), t, i < stars ? MathUtil.Max(pop, 0.001f) : 1f, 1f);
+                bool got = Sim == null || i < Sim.DucksCollected;
+                float bob = MathUtil.Sin(t * 2.2f + i * 0.9f) * 2f;
+                float dx = X + (duckX[i] + 4f) * S;
+                float dy = 96f * S + bob;
+                float sz = 62f * (0.92f + 0.08f * MathUtil.Clamp01((popupT - i * 0.18f) / 0.25f));
+                if (got) Art.DrawDuck(c, dx, dy, sz, 1f, t, 0f, a, false);
+                else Art.DrawDuck(c, dx, dy, sz, 0f, t, 0f, 0.45f * a, false);
             }
-            // stats
+            // --- stats (right block): labels orig x 176, values right-aligned at 302 ---
             if (Sim != null)
             {
-                string l1 = "Время: " + FormatTime(Sim.Time);
-                TextDraw.Draw(c, Fonts.Bold, l1, cx + 70f, 352f, Theme.TextDark, 0.54f, TextAlign.Center);
-                string l2 = "Вода: " + (int)MathUtil.Min(Sim.CollectedWater, Sim.CollectedWater) + " / " + (int)Sim.NeedWater;
-                if (Sim.DucksTotal > 0) l2 += "    Уточки: " + Sim.DucksCollected + "/" + Sim.DucksTotal;
-                if (Sim.ItemsTotal > 0) l2 += "    Самоцветы: " + Sim.ItemsCollected + "/" + Sim.ItemsTotal;
-                TextDraw.Draw(c, Fonts.Text, l2, cx + 70f, 388f, Theme.TextSoft, 0.46f, TextAlign.Center);
-                if (Sim.WastedWater > 1.5f)
-                {
-                    TextDraw.Draw(c, Fonts.Text, "Утекло в решётки: " + (int)Sim.WastedWater + " капель", cx + 70f, 424f, new Rgba(0.6f, 0.35f, 0.2f), 0.42f, TextAlign.Center);
-                }
+                float lx = X + 176f * S, vx = X + 303f * S;
+                float fs = 0.44f, vs = 0.44f;
+                DrawStatRow(c, lx, vx, 43f * S, "Бонус за время", Sim.TimeBonus.ToString(), fs, vs, a, t, 0f);
+                DrawStatRow(c, lx, vx, 60f * S, "Бонус за уточек", Sim.DuckBonus.ToString(), fs, vs, a, t, 0.12f);
+                DrawStatRow(c, lx, vx, 77f * S, "Бонус за перелив", Sim.OverflowBonus.ToString(), fs, vs, a, t, 0.24f);
+                c.FillRect(X + 175f * S, 91f * S, X + 303f * S, 92.3f * S, new Rgba(1f, 1f, 1f, 0.85f * a));
+                TextDraw.Draw(c, Fonts.Bold, "Счёт", lx, 95f * S, new Rgba(1f, 1f, 1f, a), 0.78f, TextAlign.Left, 0.5f * a, 2.4f);
+                TextDraw.Draw(c, Fonts.Bold, Sim.Score.ToString(), vx, 94f * S, new Rgba(1f, 1f, 1f, a), 0.84f, TextAlign.Right, 0.5f * a, 2.4f);
             }
+
+            // --- purple stripe (orig 146..154), light band (154..161), teal band (161..170) ---
+            float b1 = 146f * S, b2 = 154f * S, b3 = 161f * S, b4 = 170f * S;
+            c.FillRect(X, b1, X1, b2, new Rgba(0.44f, 0.22f, 0.48f));
+            for (int k = -1; k <= 8; k++)
+            {
+                float fx = X + 3.75f + k * period;
+                c.FillRect(fx - 8f, b1, fx + 2f, b2, new Rgba(0.32f, 0.16f, 0.38f, 0.55f));
+                c.FillRect(fx + 2f, b1, fx + 16f, b2, new Rgba(0.58f, 0.33f, 0.60f, 0.60f));
+            }
+            c.FillRect(X, b2, X1, b3, new Rgba(0.86f, 0.89f, 0.85f));
+            for (int k = -1; k <= 8; k++)
+            {
+                float fx = X + 3.75f + k * period;
+                c.FillRect(fx - 8f, b2, fx + 2f, b3, new Rgba(0.64f, 0.74f, 0.70f, 0.55f));
+                c.FillRect(fx + 2f, b2, fx + 16f, b3, new Rgba(0.95f, 0.97f, 0.94f, 0.55f));
+            }
+            c.FillRect(X, b3, X1, b4, new Rgba(0.25f, 0.67f, 0.68f));
+            for (int k = -1; k <= 8; k++)
+            {
+                float fx = X + 3.75f + k * period;
+                c.FillRect(fx - 8f, b3, fx + 2f, b4, new Rgba(0.19f, 0.54f, 0.53f, 0.55f));
+                c.FillRect(fx + 2f, b3, fx + 16f, b4, new Rgba(0.45f, 0.82f, 0.80f, 0.60f));
+            }
+            // --- glazed wall with soft vertical stripes (orig y 170..480) ---
+            c.FillRectGradient(X, b4, X1, H, new Rgba(0.745f, 0.842f, 0.805f), new Rgba(0.690f, 0.800f, 0.775f));
+            for (int k = -1; k <= 8; k++)
+            {
+                float fx = X + 3.75f + k * period + 2f;
+                c.FillRect(fx - 18f, b4, fx - 9f, H, new Rgba(0.64f, 0.77f, 0.76f, 0.40f));
+                c.FillRect(fx - 9f, b4, fx + 2f, H, new Rgba(0.53f, 0.67f, 0.67f, 0.66f));
+                c.FillRect(fx + 2f, b4, fx + 12f, H, new Rgba(0.60f, 0.73f, 0.73f, 0.40f));
+                c.FillRect(fx + 26f, b4, fx + 34f, H, new Rgba(0.84f, 0.91f, 0.89f, 0.45f));
+            }
+            // soft crocodile silhouette shadow in the middle of the wall (as in the original)
+            if (a > 0.02f)
+            {
+                c.FillEllipse(X + W * 0.52f, 420f, 120f, 120f, new Rgba(0.45f, 0.58f, 0.58f, 0.16f * a));
+                c.FillEllipse(X + W * 0.28f, 480f, 70f, 48f, new Rgba(0.45f, 0.58f, 0.58f, 0.11f * a));
+                c.FillEllipse(X + W * 0.78f, 500f, 64f, 42f, new Rgba(0.45f, 0.58f, 0.58f, 0.11f * a));
+            }
+
+            // --- buttons (cyan pills like the original Replay / Next / Levels) ---
             for (int i = 0; i < buttons.Count; i++)
             {
                 UiButton b = buttons[i];
@@ -1136,7 +1271,14 @@ namespace Swompi.Core
             }
         }
 
-        bool WinTimerDone() { return View.WinTimer > 1.75f; }
+        void DrawStatRow(Canvas c, float lx, float vx, float y, string label, string value, float ls, float vs, float a, float t, float delay)
+        {
+            float pop = MathUtil.Clamp01((popupT - 0.35f - delay) / 0.3f);
+            if (pop <= 0f) return;
+            float e = 1f - (1f - pop) * (1f - pop);
+            TextDraw.Draw(c, Fonts.Bold, label, lx, y, new Rgba(1f, 1f, 1f, a * e), ls, TextAlign.Left, 0.45f * a, 1.8f);
+            TextDraw.Draw(c, Fonts.Bold, value, vx, y, new Rgba(1f, 1f, 1f, a * e), vs, TextAlign.Right, 0.45f * a, 1.8f);
+        }
 
         public static string FormatTime(float seconds)
         {

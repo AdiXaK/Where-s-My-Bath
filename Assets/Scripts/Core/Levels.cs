@@ -1,4 +1,7 @@
-// AUTO-GENERATED level pack (source: tools/build_levels.py). Edit with care.
+// Level pack loader. The pack lives in Assets/Resources/Levels.txt (plain text,
+// one block per level, see LevelData.cs).  In Unity the host installs PackProvider
+// (Resources.Load<TextAsset>("Levels")); the headless harness just points it at the
+// file or lets the developer fallback below find it on disk.
 using System;
 using System.Collections.Generic;
 
@@ -7,6 +10,12 @@ namespace Swompi.Core
     public static class Levels
     {
         static List<LevelDef> cache;
+
+        /// <summary>Returns the raw pack text. Installed by the host (Unity: Resources.Load).</summary>
+        public static Func<string> PackProvider;
+
+        /// <summary>Validation problems of the last parsed pack (for tools/tests).</summary>
+        public static List<string> Problems = new List<string>();
 
         public static List<LevelDef> All()
         {
@@ -25,38 +34,40 @@ namespace Swompi.Core
             return all[index];
         }
 
-        static void Add(List<LevelDef> list, string id, string name, string hint, float need, float startWater, float par, float budget, float poison, string body)
+        /// <summary>Drops the cached pack (tests / hot reload).</summary>
+        public static void Reload() { cache = null; }
+
+        static string LoadText()
         {
-            list.Add(LevelParser.Parse(id, name, hint, body, need, startWater, par, budget, poison));
+            try
+            {
+                if (PackProvider != null)
+                {
+                    string t = PackProvider();
+                    if (!string.IsNullOrEmpty(t)) return t;
+                }
+            }
+            catch (Exception) { }
+            // Developer fallback: the raw project file (works from the repo root in the harness).
+            try
+            {
+                string[] candidates = { "Assets/Resources/Levels.txt", "../Assets/Resources/Levels.txt", "../../Assets/Resources/Levels.txt" };
+                for (int i = 0; i < candidates.Length; i++)
+                {
+                    if (System.IO.File.Exists(candidates[i])) return System.IO.File.ReadAllText(candidates[i]);
+                }
+            }
+            catch (Exception) { }
+            return null;
         }
 
         static void Build()
         {
+            Problems.Clear();
+            string text = LoadText();
             cache = new List<LevelDef>();
-            Add(cache, "level_01", "Первые капли", "Зажми левую кнопку мыши и проведи по земле — вода сама найдёт дорогу к ванной.", 20f, 0f, 45f, 30f, 0f,
-                "######################\n#S....               #\n#.....               #\n#.....               #\n#                    #\n#                    #\n#                    #\n#                    #\n#            ####B####\n#            #bbbbbbb#\n#            #bbbbbbb#\n#            #bbbbbbb#\n######################");
-            Add(cache, "level_02", "Ступеньки", "Напои уточек водой — они принесут звезду. Потом доберись до ванной.", 20f, 0f, 60f, 36f, 0f,
-                "######################\n#S....               #\n#.....               #\n#.....               #\n#                    #\n#        .*.         #\n#                    #\n#              *.    #\n#            ####B####\n#            #bbbbbbb#\n#            #bbbbbbb#\n#            #bbbbbbb#\n######################");
-            Add(cache, "level_03", "Ядовитое озеро", "Озеро из яда перекрыло левую половину. Спусти его в решётку, а потом веди воду к ванной!", 20f, 0f, 100f, 38f, 0f,
-                "######################\n#S....               #\n#.....      O        #\n#.....O              #\n#         #          #\n#ppppppppp#          #\n#         #          #\n# D                  #\n#            ####B####\n#  O         #bbbbbbb#\n#            #bbbbbbb#\n#            #bbbbbbb#\n######################");
-            Add(cache, "level_04", "Клад", "Сокровища спрятаны в земле. Раскопай их все — за каждое дают звезду!", 20f, 0f, 75f, 34f, 0f,
-                "######################\n#S....               #\n#.....               #\n#.....  O            #\n#                    #\n#              .*    #\n#           O        #\n#                    #\n#            ####B####\n#     O      #bbbbbbb#\n#         O  #bbbbbbb#\n#            #bbbbbbb#\n######################");
-            Add(cache, "level_05", "Замок", "Вода нажмёт на кнопку — и ворота перед ванной откроются.", 20f, 0f, 80f, 38f, 0f,
-                "######################\n#S....               #\n#.....  ...          #\n#.....  /..          #\n#                    #\n#                    #\n#                    #\n#                G   #\n#            ####B####\n#            #bbbbbbb#\n#            #bbbbbbb#\n#            #bbbbbbb#\n######################");
-            Add(cache, "level_06", "Хитрые блоки", "Жёлтые блоки не прокопать. Напои кнопку водой — блоки исчезнут и откроют спуск.", 22f, 0f, 100f, 58f, 0f,
-                "######################\n#S....               #\n#.....         ..    #\n#.....         /.    #\n#                    #\n##########tt##########\n#                    #\n#           *.       #\n#            ####B####\n#            #bbbbbbb#\n#            #bbbbbbb#\n#            #bbbbbbb#\n######################");
-            Add(cache, "level_07", "Водоворот", "В решётку вода утекает навсегда! Открывай бассейн там, где нет решётки — справа.", 25f, 0f, 100f, 20f, 0f,
-                "######################\n#S..                 #\n#...    O.           #\n#...                 #\n#    wwwwwwww        #\n#                    #\n#     D              #\n#              *     #\n#            ####B####\n#            #bbbbbbb#\n#            #bbbbbbb#\n#            #bbbbbbb#\n######################");
-            Add(cache, "level_08", "Ядовитый дождь", "Ядовитая камера висит прямо над ванной! Сначала спусти яд в решётку справа, потом копай к ванной.", 20f, 0f, 120f, 34f, 14f,
-                "######################\n#S...                #\n#....                #\n#....                #\n#                    #\n#              ..P.. #\n#              ..... #\n#        *          D#\n#            ####B####\n#    O       #bbbbbbb#\n#            #bbbbbbb#\n#            #bbbbbbb#\n######################");
-            Add(cache, "level_09", "Уточкин водопад", "Три уточки ждут воды на разных уровнях. Проведи ручеёк через все пещерки!", 22f, 0f, 110f, 38f, 0f,
-                "######################\n#S...                #\n#....                #\n#....                #\n#     ...            #\n#     .*.            #\n#         ...        #\n#  O      .*.  *     #\n#            ####B####\n#            #bbbbbbb#\n#            #bbbbbbb#\n#            #bbbbbbb#\n######################");
-            Add(cache, "level_10", "Два ключа", "Кнопка, блоки, ворота, яд и уточки — всё в одном месте. Думай наперёд!", 24f, 0f, 130f, 64f, 0f,
-                "######################\n#S...                #\n#.... ...            #\n#.... /.*       pppp #\n#                    #\n##########tt#        #\n#                    #\n#            *   G D #\n#            ####B####\n#            #bbbbbbb#\n#            #bbbbbbb#\n#            #bbbbbbb#\n######################");
-            Add(cache, "level_11", "Трубы", "Вода сама побежит по трубам, но ворота закрыты. Нажми кнопку в нижней комнате и открой выход к ванной!", 24f, 0f, 140f, 76f, 0f,
-                "######################\n#S...                #\n#.......G...*.....   #\n#....                #\n#           ppp  *   #\n#                    #\n#                .   #\n# ...                #\n# /..        ####B####\n#            #bbbbbbb#\n#            #bbbbbbb#\n#            #bbbbbbb#\n######################");
-            Add(cache, "level_12", "Финал", "Последнее испытание для настоящего сантехника: яд, кнопка, ворота и три звезды!", 26f, 0f, 170f, 72f, 0f,
-                "######################\n#S...                #\n#.... O              #\n#....                #\n#       ppppp D      #\n#                    #\n#         *          #\n#                G   #\n#            ####B####\n#            #bbbbbbb#\n#        O   #bbbbbbb#\n# /.         #bbbbbbb#\n######################");
+            if (string.IsNullOrEmpty(text)) return;
+            cache = LevelParser.ParsePack(text, Problems);
         }
     }
 }

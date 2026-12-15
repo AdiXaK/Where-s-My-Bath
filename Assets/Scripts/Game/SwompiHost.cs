@@ -78,6 +78,16 @@ namespace Swompi.Game
             if (fontAsset != null) Fonts.LoadFromBlob(fontAsset.bytes);
             else Debug.LogWarning("SwompiHost: Resources/Fonts/fonts.bytes not found - text will not render.");
 
+            // Level pack: Assets/Resources/Levels.txt (one block per level, see LevelData.cs).
+            Levels.PackProvider = delegate
+            {
+                var lv = Resources.Load<TextAsset>("Levels");
+                return lv != null ? lv.text : null;
+            };
+            Levels.Reload();
+            if (Levels.Count == 0) Debug.LogWarning("SwompiHost: Resources/Levels.txt not found or empty.");
+            for (int i = 0; i < Levels.Problems.Count; i++) Debug.LogWarning("Levels.txt: " + Levels.Problems[i]);
+
             // Core game.
             progress = new GameProgress(new PlayerPrefsSaveBackend());
             app = new App(progress);
