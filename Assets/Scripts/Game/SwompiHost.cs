@@ -78,6 +78,15 @@ namespace Swompi.Game
             if (fontAsset != null) Fonts.LoadFromBlob(fontAsset.bytes);
             else Debug.LogWarning("SwompiHost: Resources/Fonts/fonts.bytes not found - text will not render.");
 
+            // Crocodile animation frames: baked RGBA atlas (see Assets/Resources/Sprites/croc.bytes
+            // and Tools/Sprites/build_sprites.py).  Without it the room falls back to the
+            // procedural crocodile drawing.
+            CrocSprites.BlobProvider = delegate
+            {
+                var sp = Resources.Load<TextAsset>("Sprites/croc");
+                return sp != null ? sp.bytes : null;
+            };
+
             // Level pack: Assets/Resources/Levels.txt (one block per level, see Levels.cs).
             // A level pack saved from the in-engine builder wins over the bundled one, so
             // edits made in a build survive restarts.

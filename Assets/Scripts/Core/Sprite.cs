@@ -1092,9 +1092,59 @@ namespace Swompi.Core
     }
 
     // ------------------------------------------------------------------
-    //  Crocodile (traced on the 2 px grid of the reference, faces LEFT)
+    //  Crocodile: baked sprite frames (CrocSprites) with a procedural
+    //  fallback when Assets/Resources/Sprites/croc.bytes is not loaded.
+    //  Frames: idle0/idle1 (breathing), blink, happy0/happy1 (laugh/cheer),
+    //  sad0/sad1 (droop/tear).  All frames face LEFT and share one anchor
+    //  (feet baseline centre) so the character stays put between frames.
     // ------------------------------------------------------------------
     static void DrawCroc(Canvas c, float t, float joy, float sad)
+    {
+        if (!CrocSprites.Ready) { DrawCrocProcedural(c, t, joy, sad); return; }
+
+        int frame;
+        float bob;
+        if (joy > 0.05f)
+        {
+            // happy: laugh <-> cheer, quick two-frame dance with a little hop
+            float ph = t * 4.4f;
+            frame = (((int)ph) & 1) == 0 ? CrocSprites.Happy0 : CrocSprites.Happy1;
+            bob = -MathUtil.Abs(MathUtil.Sin(t * 7.5f)) * 1.1f * joy;
+        }
+        else if (sad > 0.05f)
+        {
+            // sad: droop, then a tear rolls down and the cycle repeats
+            float ph = t * 0.5f;
+            float fr = ph - (float)Math.Floor(ph);
+            frame = fr > 0.58f ? CrocSprites.Sad1 : CrocSprites.Sad0;
+            bob = sad * 0.6f;
+        }
+        else
+        {
+            // idle: slow breathing between two poses + an occasional blink
+            float br = MathUtil.Sin(t * 1.9f);
+            frame = br > 0f ? CrocSprites.Idle1 : CrocSprites.Idle0;
+            float bl = t - (float)Math.Floor(t / 3.6f) * 3.6f;
+            if (bl < 0.14f) frame = CrocSprites.Blink;
+            bob = MathUtil.Sin(t * 2.2f) * 0.25f;
+        }
+
+        // design-space anchor: frame pixel (Fx, Fy) lands on design (Ax, Ay);
+        // frame px -> design px factor Ds keeps the sprite the same size as the trace.
+        const float Ax = 165.0f, Ay = 441.0f;     // feet baseline centre (design px)
+        const float Fx = 150.0f, Fy = 188.0f;     // same point inside the sprite cell
+        const float Ds = 0.397f;                  // design px per sprite px
+        float sc = Ds * k;                        // canvas px per sprite px
+        float dx = X(Ax) - Fx * sc;
+        float dy = Y(Ay + bob) - Fy * sc;
+        CrocSprites.Draw(c, frame, dx, dy, sc);
+    }
+
+    // ------------------------------------------------------------------
+    //  Crocodile (traced on the 2 px grid of the reference, faces LEFT) —
+    //  fallback used only when the baked sprite atlas is missing.
+    // ------------------------------------------------------------------
+    static void DrawCrocProcedural(Canvas c, float t, float joy, float sad)
     {
         float breathe = MathUtil.Sin(t * 2.2f) * 0.28f;      // gentle idle motion (design px)
         float bob = joy > 0.05f ? -MathUtil.Abs(MathUtil.Sin(t * 7.5f)) * 0.8f * joy : 0f;
