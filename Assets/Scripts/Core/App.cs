@@ -146,6 +146,15 @@ namespace Swompi.Core
         public float PausedT { get { return pausedT; } }
         public float Fade { get { return fade; } }
         public bool ShowPauseMenu { get; private set; }
+        /// <summary>Current level's horror strength 0..1 (0 in the calm prologue, editor and test play).</summary>
+        public float Dread
+        {
+            get
+            {
+                if (Screen != Screen.Playing || Sim == null || testDef != null) return 0f;
+                return Horror.DreadFor(CurrentLevel);
+            }
+        }
         public bool SoundOn { get { return soundOn; } }
 
         // ------------------------------------------------------------------
@@ -201,6 +210,7 @@ namespace Swompi.Core
         void StartTestLevel(LevelDef def)
         {
             testDef = def;
+            Horror.ResetAmbient();
             Sim = new Simulation(def);
             View.Reset(Sim, def);
             hintT = 0f;
@@ -243,6 +253,7 @@ namespace Swompi.Core
         void LoadLevel(int index)
         {
             var def = Levels.Get(index);
+            Horror.ResetAmbient();
             Sim = new Simulation(def);
             View.Reset(Sim, def);
             hintT = 0f;
@@ -398,14 +409,13 @@ namespace Swompi.Core
         void UpdateMenu(float dt, AppInput input, bool press, bool held)
         {
             buttons.Clear();
-            float cx = VW * 0.5f;
-            // big play button
-            AddButton(1, 0, cx - 190f, 402f, 380f, 92f, ButtonStyle.Green, "ИГРАТЬ", IconId.Play, true, 0.86f);
-            AddButton(2, 0, cx - 290f, 512f, 220f, 68f, ButtonStyle.Blue, "Уровни", IconId.MenuList, true, 0.58f);
-            AddButton(3, 0, cx + 70f, 512f, 220f, 68f, ButtonStyle.Yellow, "Как играть", IconId.Droplet, true, 0.54f);
+            // layout lives in MenuRenderer so the hit rects and the picture never drift apart
+            AddButton(1, 0, MenuRenderer.PlayX, MenuRenderer.PlayY, MenuRenderer.PlayW, MenuRenderer.PlayH, ButtonStyle.Green, "ИГРАТЬ", IconId.Play, true, 0.92f);
+            AddButton(2, 0, MenuRenderer.LevelsX, MenuRenderer.LevelsY, MenuRenderer.LevelsW, MenuRenderer.LevelsH, ButtonStyle.Blue, "Уровни", IconId.MenuList, true, 0.58f);
+            AddButton(3, 0, MenuRenderer.HowToX, MenuRenderer.HowToY, MenuRenderer.HowToW, MenuRenderer.HowToH, ButtonStyle.Yellow, "Как играть", IconId.Droplet, true, 0.54f);
             // sound toggle top right, level builder top left
-            AddButton(4, 0, VW - 132f, 30f, 96f, 60f, ButtonStyle.Dark, "", soundOn ? IconId.SoundOn : IconId.SoundOff, true, 0.5f);
-            AddButton(5, 0, 36f, 30f, 236f, 60f, ButtonStyle.Dark, "Конструктор", IconId.Gear, true, 0.46f);
+            AddButton(4, 0, MenuRenderer.SoundX, MenuRenderer.SoundY, MenuRenderer.SoundW, MenuRenderer.SoundH, ButtonStyle.Dark, "", soundOn ? IconId.SoundOn : IconId.SoundOff, true, 0.5f);
+            AddButton(5, 0, MenuRenderer.EditorX, MenuRenderer.EditorY, MenuRenderer.EditorW, MenuRenderer.EditorH, ButtonStyle.Dark, "Конструктор", IconId.Gear, true, 0.46f);
 
             int clicked = HitTestButtons(input, press, held);
             if (clicked == 1)
@@ -625,6 +635,14 @@ namespace Swompi.Core
             View.ConsumeEvents(soundOn, PlaySfx);
             View.Update(dt, soundOn, PlaySfx);
 
+            // progressive dread: sparse ambient scares when the level is haunted
+            float dreadNow = Dread;
+            if (dreadNow > 0.08f && Sim.State == SimState.Playing)
+            {
+                SfxId amb;
+                if (Horror.TryAmbient(dt, dreadNow, out amb)) PlaySfx(amb);
+            }
+
             // level end handling
             if (Sim.State == SimState.Won && Popup == ResultPopup.None)
             {
@@ -736,7 +754,7 @@ namespace Swompi.Core
         {
             Canvas c = Canvas;
             c.Clear();
-            DrawBackground(c, time);
+            if (Screen != Screen.Menu) DrawBackground(c, time);
 
             switch (Screen)
             {
@@ -748,6 +766,21 @@ namespace Swompi.Core
                 case Screen.Editor:
                     if (Editor != null) { Editor.SetPointerView(mouseX, mouseY); Editor.Render(c); }
                     break;
+            }
+
+            // progressive horror post-processing (only while playing a haunted level)
+            float dread = Dread;
+            if (dread > 0.001f && Sim != null)
+            {
+                float redPulse = 0f;
+                if (View != null)
+                {
+                    if (View.PoisonFlash > redPulse) redPulse = View.PoisonFlash;
+                    if (View.Bowls * 0.9f > redPulse) redPulse = View.Bowls * 0.9f;
+                }
+                if (Sim.State == SimState.Lost) redPulse = Math.Max(redPulse, 0.55f);
+                if (ShowPauseMenu) redPulse *= 0.5f;
+                Horror.Apply(c, dread, time, redPulse);
             }
 
             if (fade > 0.001f)
@@ -841,52 +874,7 @@ namespace Swompi.Core
 
         void RenderMenu(Canvas c)
         {
-            float t = time;
-            float cx = VW * 0.5f;
-
-            // Title
-            string a1 = "ГДЕ МОЯ ВОДА?";
-            float bob = MathUtil.Sin(t * 1.6f) * 4f;
-            Rgba tc = new Rgba(1f, 0.95f, 0.72f);
-            Rgba outline = new Rgba(0.06f, 0.2f, 0.26f);
-            TextDraw.Draw(c, Fonts.Title, a1, cx + 5f, 38f + bob, new Rgba(0f, 0f, 0f, 0.4f), 1.14f, TextAlign.Center);
-            for (int i = 0; i < 8; i++)
-            {
-                float ang = i * MathUtil.Pi / 4f;
-                TextDraw.Draw(c, Fonts.Title, a1, cx + MathUtil.Cos(ang) * 6f, 38f + bob + MathUtil.Sin(ang) * 6f, outline, 1.12f, TextAlign.Center);
-            }
-            TextDraw.Draw(c, Fonts.Title, a1, cx, 38f + bob, tc, 1.12f, TextAlign.Center);
-            TextDraw.Draw(c, Fonts.Bold, "Приключения крокодильчика", cx, 140f, new Rgba(0.72f, 0.93f, 1f), 0.72f, TextAlign.Center, 0.5f, 2f);
-
-            // Swompi hero on the left, decorative duck on the right
-            Art.DrawSwompi(c, 250f, 500f, 1.05f, 0.86f, t, 0.5f + 0.5f * MathUtil.Sin(t * 2.2f), 0f, true, t);
-            // little sign above the tub on the right
-            Art.DrawDuck(c, 1010f, 430f + MathUtil.Sin(t * 2.4f) * 6f, 110f, 1f, t, 0f, 1f, false);
-            Art.DrawDuck(c, 1120f, 500f + MathUtil.Sin(t * 2.4f + 1f) * 6f, 76f, 0.6f, t, 0f, 1f, true);
-            // droplets falling around
-            for (int i = 0; i < 6; i++)
-            {
-                float dx = 150f + i * 200f;
-                Ui.DrawDrip(c, dx, 190f + (i % 2) * 30f, t + i * 0.7f, 2.6f, 70f, new Rgba(0.6f, 0.9f, 1f, 0.65f));
-            }
-
-            // progress summary under play button
-            int stars = Progress.TotalStars();
-            int totalStars = Levels.Count * 3;
-            // (buttons occupy y 512..580, so the summary pill sits below them at y 594..636)
-            Ui.DrawPanel(c, cx, 614f, 168f, 19f, 16f, 0.96f);
-            Ui.DrawStar(c, cx - 140f, 614f, 16f, true, t);
-            TextDraw.Draw(c, Fonts.Bold, stars + " / " + totalStars, cx - 114f, 601f, Theme.TextDark, 0.5f, TextAlign.Left);
-            TextDraw.Draw(c, Fonts.Text, "звёзд собрано", cx + 144f, 604f, Theme.TextSoft, 0.44f, TextAlign.Right);
-
-            // buttons
-            for (int i = 0; i < buttons.Count; i++)
-            {
-                UiButton b = buttons[i];
-                float hov = hoverId == b.Id ? 1f : 0f;
-                float press = (prevHeld && hoverId == b.Id && hoverId != 0 && IsPointerDownOn(b)) ? 1f : 0f;
-                Ui.DrawButton(c, b, hov, press, t);
-            }
+            MenuRenderer.Render(c, time, Progress.TotalStars(), Levels.Count * 3, buttons, hoverId, prevHeld, IsPointerDownOn, screenT);
         }
 
         bool IsPointerDownOn(UiButton b)

@@ -893,7 +893,7 @@ namespace Swompi.Core
             float wy = bowlTop + wob;
             float midY = (wy + bowlBot) * 0.5f;
             float ryW = MathUtil.Max(1.4f, (bowlBot - wy) * 0.5f);
-            c.FillEllipseGradient(X(161.0f), Y(midY), 44.0f * k, ryW * k, new Rgba(0.46f, 0.86f, 1f, 0.62f), new Rgba(0.08f, 0.52f, 0.86f, 0.80f));
+            cEll2(scratch, 161.0f, midY, 44.0f, ryW, new Rgba(0.46f, 0.86f, 1f, 0.62f), new Rgba(0.08f, 0.52f, 0.86f, 0.80f));
             // bright surface line + drifting highlight
             cEll(scratch, 161.0f, wy, 43.0f, 1.9f + 0.8f * bathK, new Rgba(0.85f, 0.98f, 1f, 0.90f));
             float hl = MathUtil.Sin(t * 1.6f) * 12f;
@@ -945,7 +945,7 @@ namespace Swompi.Core
             float wy2 = bowlTop2 + wob2;
             float midY2 = (wy2 + bowlBot2) * 0.5f;
             float ryW2 = MathUtil.Max(1.4f, (bowlBot2 - wy2) * 0.5f);
-            c.FillEllipse(X(161.0f), Y(midY2), 44.0f * k, ryW2 * k, new Rgba(0.42f, 0.86f, 1f, 0.30f));
+            cEll(scratch, 161.0f, midY2, 44.0f, ryW2, new Rgba(0.42f, 0.86f, 1f, 0.30f));
             cEll(scratch, 161.0f, wy2, 42.5f, 1.6f, new Rgba(0.88f, 0.99f, 1f, 0.75f));
         }
 
@@ -1078,6 +1078,7 @@ namespace Swompi.Core
         }
     }
     static void cEll(Canvas c, float x, float y, float rx, float ry, Rgba col) { c.FillEllipse(X(x), Y(y), rx * k, ry * k, col); }
+    static void cEll2(Canvas c, float x, float y, float rx, float ry, Rgba top, Rgba bot) { c.FillEllipseGradient(X(x), Y(y), rx * k, ry * k, top, bot); }
     static Vec2 V(float x, float y) { return new Vec2(X(x), Y(y)); }
 
     static void Scroll(Canvas c, float x, float y, float r, float dir)
