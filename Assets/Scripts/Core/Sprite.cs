@@ -857,9 +857,9 @@ namespace Swompi.Core
 
         // ================= main canvas: ring, lip, composite =================
         ox = cx; oy = cy;
-        // soft purple halo behind the porthole
-        Circ(c, Cx, Cy + 1.4f, OuterR + 1.6f, Halo);
-        // navy silhouette, dark ring base
+        // navy silhouette, dark ring base (the soft halo is a very subtle wide glow, not a ring)
+        Circ(c, Cx, Cy, OuterR + 4.0f, new Rgba(Halo.R, Halo.G, Halo.B, 0.16f));
+        Circ(c, Cx, Cy, OuterR + 1.6f, new Rgba(Halo.R, Halo.G, Halo.B, 0.28f));
         Circ(c, Cx, Cy, OuterR, OutlineNavy);
         Circ(c, Cx, Cy, BrickOuter + 0.4f, RingDark);
         // dark inner lip between the wall and the bricks
@@ -896,20 +896,20 @@ namespace Swompi.Core
             }
         }
 
-        // ---- bricks: 14 radial blocks with per-brick tint and soft bevel ----
+        // ---- bricks: radial teal stones sitting inside the navy ring with dark gaps ----
         Rgba[] tones =
         {
-            new Rgba(0.071f, 0.416f, 0.400f),   // teal
-            new Rgba(0.102f, 0.522f, 0.486f),   // greener
-            new Rgba(0.055f, 0.384f, 0.369f),   // dark
-            new Rgba(0.039f, 0.463f, 0.525f),   // blue-teal
-            new Rgba(0.086f, 0.478f, 0.416f),
-            new Rgba(0.065f, 0.451f, 0.494f),
+            new Rgba(0.075f, 0.490f, 0.470f),   // teal
+            new Rgba(0.110f, 0.600f, 0.540f),   // greener
+            new Rgba(0.060f, 0.420f, 0.410f),   // dark
+            new Rgba(0.045f, 0.520f, 0.580f),   // blue-teal
+            new Rgba(0.090f, 0.540f, 0.470f),
+            new Rgba(0.070f, 0.500f, 0.540f),
         };
         int n = 14;
         float midR = (BrickInner + BrickOuter) * 0.5f;             // 60.5
-        float halfT = (BrickOuter - BrickInner) * 0.5f - 1.1f;     // radial half-size (inside gap)
-        float halfW = (float)(Math.PI * midR / n) - 1.05f;         // tangential half-size
+        float halfT = (BrickOuter - BrickInner) * 0.5f - 1.7f;     // radial half-size (clear gap)
+        float halfW = (float)(Math.PI * midR / n) - 1.35f;         // tangential half-size
         for (int i = 0; i < n; i++)
         {
             float th = -MathUtil.Pi * 0.5f + (i + 0.5f) * (MathUtil.Pi * 2f / n) + 0.16f;
@@ -917,20 +917,20 @@ namespace Swompi.Core
             float tangent = th + MathUtil.Pi * 0.5f;
             float hv = Noise.Hash(i, 7, 911);
             Rgba tone = tones[(int)(hv * tones.Length) % tones.Length];
-            // dark seam frame
-            RR(c, bx, by, halfW + 1.05f, halfT + 1.05f, 2.6f, tangent, OutlineNavy);
-            RR(c, bx, by, halfW, halfT, 1.9f, tangent, tone);
-            // lit outer shoulder and shaded inner foot
-            float lr = midR + halfT - 1.4f;
-            RR(c, Cx + MathUtil.Cos(th) * lr, Cy + MathUtil.Sin(th) * lr, halfW - 1.6f, 1.15f, 1.0f, tangent, new Rgba(0.62f, 0.92f, 0.85f, 0.30f));
-            float dr = midR - halfT + 1.4f;
-            RR(c, Cx + MathUtil.Cos(th) * dr, Cy + MathUtil.Sin(th) * dr, halfW - 1.6f, 1.25f, 1.0f, tangent, new Rgba(0.008f, 0.118f, 0.133f, 0.50f));
-            // inner edge slightly darker toward the wall, outer half a bit brighter
-            float mr = midR + halfT * 0.22f;
-            RR(c, Cx + MathUtil.Cos(th) * mr, Cy + MathUtil.Sin(th) * mr, halfW - 2.2f, halfT * 0.52f, 1.4f, tangent, new Rgba(0.30f, 0.72f, 0.68f, 0.16f));
+            // stone body (rounded rectangle in the ring's local frame)
+            RR(c, bx, by, halfW, halfT, 2.4f, tangent, tone);
+            // lit outer shoulder (thin pale line near the outer radius)
+            float lr = midR + halfT - 1.25f;
+            RR(c, Cx + MathUtil.Cos(th) * lr, Cy + MathUtil.Sin(th) * lr, halfW - 1.9f, 0.95f, 0.9f, tangent, new Rgba(0.66f, 0.94f, 0.86f, 0.34f));
+            // darkest inner foot
+            float dr = midR - halfT + 1.35f;
+            RR(c, Cx + MathUtil.Cos(th) * dr, Cy + MathUtil.Sin(th) * dr, halfW - 1.9f, 1.15f, 0.9f, tangent, new Rgba(0.008f, 0.118f, 0.133f, 0.42f));
+            // soft mid highlight
+            float mr = midR + halfT * 0.20f;
+            RR(c, Cx + MathUtil.Cos(th) * mr, Cy + MathUtil.Sin(th) * mr, halfW - 2.4f, halfT * 0.42f, 1.3f, tangent, new Rgba(0.32f, 0.76f, 0.70f, 0.16f));
         }
         // re-assert the outline ring under the bricks (thin navy rim at the silhouette)
-        Arc(c, Cx, Cy, OuterR - 0.9f, 1.6f, 0f, MathUtil.Pi * 2f, OutlineNavy);
+        Arc(c, Cx, Cy, OuterR - 0.8f, 1.3f, 0f, MathUtil.Pi * 2f, OutlineNavy);
 
         // tiny victory sparkles when the bath is full
         if (fill01 > 0.985f && joy > 0.05f)

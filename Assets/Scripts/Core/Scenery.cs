@@ -68,6 +68,9 @@ namespace Swompi.Core
 
             // cells hugging the porthole zone: the map's 'b' shape is a coarse circle, so the
             // cells that fill the gaps around it must read as rock, never as dirt or cave.
+            // A one-cell ring is enough: the drawn porthole silhouette (radius = the 'b'
+            // bounding box half-width) covers the zone itself, so the halo only has to hide
+            // the coarse cell steps right at the outline.
             byte[] roomHalo = new byte[W * H];
             for (int y = 0; y < H; y++)
                 for (int x = 0; x < W; x++)
