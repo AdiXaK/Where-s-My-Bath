@@ -652,6 +652,51 @@ namespace Swompi.Core
             }
         }
 
+        /// <summary>Horizontal alpha-blended gradient (cLeft at x0, cRight at x1), source-over.</summary>
+        public void BlendRectGradientH(int x0, int y0, int x1, int y1, Rgba cLeft, Rgba cRight)
+        {
+            if (x0 < 0) x0 = 0;
+            if (y0 < 0) y0 = 0;
+            if (x1 > W) x1 = W;
+            if (y1 > H) y1 = H;
+            if (x1 <= x0 || y1 <= y0) return;
+            int w = x1 - x0;
+            float inv = 1f / (w > 1 ? w - 1 : 1);
+            byte[] p = Px;
+            for (int y = y0; y < y1; y++)
+            {
+                for (int x = 0; x < w; x++)
+                {
+                    float t = x * inv;
+                    float r = cLeft.R + (cRight.R - cLeft.R) * t;
+                    float g = cLeft.G + (cRight.G - cLeft.G) * t;
+                    float b = cLeft.B + (cRight.B - cLeft.B) * t;
+                    float a = cLeft.A + (cRight.A - cLeft.A) * t;
+                    if (a <= 0.0005f) continue;
+                    int i = ((y * W) + x0 + x) * 4;
+                    float da = p[i + 3] * (1f / 255f);
+                    if (da >= 0.999f)
+                    {
+                        float invA = 1f - a;
+                        p[i] = (byte)(r * 255f * a + p[i] * invA + 0.5f);
+                        p[i + 1] = (byte)(g * 255f * a + p[i + 1] * invA + 0.5f);
+                        p[i + 2] = (byte)(b * 255f * a + p[i + 2] * invA + 0.5f);
+                        p[i + 3] = 255;
+                    }
+                    else
+                    {
+                        float outA = a + da * (1f - a);
+                        if (outA < 0.0001f) { p[i] = 0; p[i + 1] = 0; p[i + 2] = 0; p[i + 3] = 0; continue; }
+                        float invA = 1f / outA;
+                        p[i] = (byte)((r * 255f * a + p[i] * da * (1f - a)) * invA + 0.5f);
+                        p[i + 1] = (byte)((g * 255f * a + p[i + 1] * da * (1f - a)) * invA + 0.5f);
+                        p[i + 2] = (byte)((b * 255f * a + p[i + 2] * da * (1f - a)) * invA + 0.5f);
+                        p[i + 3] = (byte)(outA * 255f + 0.5f);
+                    }
+                }
+            }
+        }
+
         /// <summary>Stroked circular arc. Angles in radians, 0 = +x (right), positive = clockwise on screen (y down).</summary>
         public void StrokeArc(float cx, float cy, float r, float w, float a0, float a1, Rgba c)
         {

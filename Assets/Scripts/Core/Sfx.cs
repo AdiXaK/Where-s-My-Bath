@@ -21,6 +21,9 @@ namespace Swompi.Core
         Deny = 12,
         Splash = 13,
         PoisonDrain = 14,
+        Heartbeat = 15,
+        Creak = 16,
+        Whisper = 17,
     }
 
     public static class Sfx
@@ -46,6 +49,9 @@ namespace Swompi.Core
                 case SfxId.Deny: return Deny();
                 case SfxId.Splash: return Splash();
                 case SfxId.PoisonDrain: return PoisonDrain();
+                case SfxId.Heartbeat: return Heartbeat();
+                case SfxId.Creak: return Creak();
+                case SfxId.Whisper: return Whisper();
             }
             return new float[64];
         }
@@ -320,6 +326,39 @@ namespace Swompi.Core
         // ------------------------------------------------------------
 
         static float NoteHz(int midi) { return 440f * (float)Math.Pow(2.0, (midi - 69) / 12.0); }
+
+        static float[] Heartbeat()
+        {
+            // two low muffled thumps ("lub-dub"), like a heart heard through a wall
+            var b = Buf(0.62f);
+            Tone(b, Wave.Sine, 0.00f, 0.16f, 62f, 40f, 1.0f, 0.008f, 0.06f, 0f, 0f, 0.06f);
+            Tone(b, Wave.Sine, 0.20f, 0.14f, 54f, 36f, 0.72f, 0.008f, 0.06f, 0f, 0f, 0.05f);
+            return Normalize(b, 0.62f);
+        }
+
+        static float[] Creak()
+        {
+            // a long wooden/pipe creak: slow downward glide with a rough rubbing noise
+            var b = Buf(0.95f);
+            Tone(b, Wave.Saw, 0.02f, 0.85f, 172f, 118f, 0.30f, 0.12f, 0.30f, 7.5f, 0.035f, 0.28f);
+            Tone(b, Wave.Triangle, 0.05f, 0.80f, 86f, 59f, 0.42f, 0.15f, 0.35f, 5.0f, 0.03f, 0.20f);
+            NoiseBurst(b, 0.10f, 0.22f, 0.16f, 0.06f);
+            NoiseBurst(b, 0.45f, 0.28f, 0.12f, 0.04f);
+            return Normalize(b, 0.50f);
+        }
+
+        static float[] Whisper()
+        {
+            // breathy unvoiced whisper: a few soft band-limited noise swells
+            var b = Buf(1.35f);
+            NoiseBurst(b, 0.00f, 0.26f, 0.55f, 0.22f);
+            NoiseBurst(b, 0.30f, 0.18f, 0.42f, 0.30f);
+            NoiseBurst(b, 0.56f, 0.30f, 0.50f, 0.16f);
+            NoiseBurst(b, 0.95f, 0.34f, 0.34f, 0.24f);
+            // a ghostly formant hum under the noise
+            Tone(b, Wave.Sine, 0.05f, 1.20f, 232f, 208f, 0.09f, 0.30f, 0.45f, 3.0f, 0.02f, 0.0f);
+            return Normalize(b, 0.42f);
+        }
 
         public static float[] RenderMusicLoop()
         {
