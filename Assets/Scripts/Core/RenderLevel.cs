@@ -419,19 +419,20 @@ namespace Swompi.Core
                                     float edgeU = Math.Abs(u - 0.5f) * 2f;          // 0 centre, 1 edge
                                     float wobble = MathUtil.Sin(px * 0.11f + AnimTime * 2.3f) * 0.35f
                                                  + MathUtil.Sin(px * 0.27f - AnimTime * 1.6f) * 0.18f;
-                                    float dip = (1f - dome) * 2.8f + wobble;
+                                    float dip = (1f - dome) * 3.4f + wobble;
                                     float topY = fyBase + Math.Max(0f, dip);        // where water starts
                                     float dy = fy - topY;
                                     if (dy < 0f) { o += 4; continue; }              // above crest: background
                                     float h01 = MathUtil.Clamp01(dy / 2.4f);
-                                    red = 0.30f + 0.12f * h01; grn = 0.93f + 0.02f * h01; blu = 1.00f;
-                                    float rimW = 1.5f + 1.5f * dome;
+                                    red = 0.26f + 0.12f * h01; grn = 0.91f + 0.03f * h01; blu = 1.00f;
+                                    float rimW = 1.2f + 1.6f * dome;
                                     float rim = MathUtil.Clamp01(1f - dy / rimW);
-                                    red += (0.97f - red) * rim; grn += (1.00f - grn) * rim; blu += (1.00f - blu) * rim;
-                                    float lip = MathUtil.Clamp01(1f - Math.Abs(dy - rimW - 1.1f) / 1.9f) * 0.32f;
-                                    red -= 0.11f * lip; grn -= 0.02f * lip; blu -= 0.01f * lip;
-                                    float hinge = MathUtil.Clamp01((edgeU - 0.78f) / 0.22f);
-                                    red -= 0.14f * hinge * h01; grn -= 0.06f * hinge * h01; blu -= 0.03f * hinge * h01;
+                                    rim *= rim;
+                                    red += (0.99f - red) * rim; grn += (1.00f - grn) * rim; blu += (1.00f - blu) * rim;
+                                    float lip = MathUtil.Clamp01(1f - Math.Abs(dy - rimW - 1.0f) / 1.9f) * 0.42f;
+                                    red -= 0.13f * lip; grn -= 0.03f * lip; blu -= 0.01f * lip;
+                                    float hinge = MathUtil.Clamp01((edgeU - 0.74f) / 0.26f);
+                                    red -= 0.16f * hinge * h01; grn -= 0.07f * hinge * h01; blu -= 0.03f * hinge * h01;
                                 }
                                 else
                                 {
@@ -449,11 +450,14 @@ namespace Swompi.Core
                                     // pale glassy "ice blocks" in deep still water
                                     if (depth >= 2)
                                     {
-                                        const float BH = 2.9f;                  // block height in cells
-                                        const float BW = 8.0f;                  // block width in cells
-                                        float rowF = (depth + (py + 0.5f) / cp) / BH;
+                                        const float BH = 3.4f;                  // block height in cells
+                                        const float BW = 10.0f;                 // block width in cells
+                                        // gentle organic warp so the seams are not ruler-straight
+                                        float warpY = (Noise.Value(px * 0.045f, depth * 0.37f + 3.1f, 881) - 0.5f) * 0.55f;
+                                        float warpX = (Noise.Value(px * 0.030f + 5.7f, depth * 0.41f, 883) - 0.5f) * 0.9f;
+                                        float rowF = (depth + (py + 0.5f) / cp) / BH + warpY;
                                         float rowId = (float)Math.Floor(rowF);
-                                        float lx = px / (cp * BW) + rowId * 0.47f;
+                                        float lx = px / (cp * BW) + rowId * 0.47f + warpX;
                                         float colId = (float)Math.Floor(lx);
                                         float bx = lx - colId;                  // 0 left .. 1 right
                                         float by = rowF - rowId;                // 0 top .. 1 bottom
@@ -467,10 +471,10 @@ namespace Swompi.Core
                                         lit = MathUtil.Clamp01(lit) * 0.26f * (1f - dpt * 0.35f);
                                         shade = MathUtil.Clamp01(shade) * 0.16f * (1f - dpt * 0.35f);
                                         // block face is just a touch paler than the water around it
-                                        red += (0.50f - red) * 0.10f * (1f - dpt * 0.4f);
-                                        grn += (0.96f - grn) * 0.10f * (1f - dpt * 0.4f);
-                                        blu += (1.00f - blu) * 0.10f * (1f - dpt * 0.4f);
-                                        red += (0.78f - red) * seam * 0.26f; grn += (1.00f - grn) * seam * 0.20f;
+                                        red += (0.50f - red) * 0.07f * (1f - dpt * 0.4f);
+                                        grn += (0.96f - grn) * 0.07f * (1f - dpt * 0.4f);
+                                        blu += (1.00f - blu) * 0.07f * (1f - dpt * 0.4f);
+                                        red += (0.78f - red) * seam * 0.14f; grn += (1.00f - grn) * seam * 0.11f;
                                         red += lit * 0.30f; grn += lit * 0.10f; blu += lit * 0.05f;
                                         red -= shade * 0.08f; grn -= shade * 0.08f; blu -= shade * 0.05f;
                                     }

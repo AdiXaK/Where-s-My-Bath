@@ -1057,46 +1057,63 @@ namespace Swompi.Core
         Circ(c, 136.0f, 404.4f + ty2, 2.1f, CrocInk);
         Circ(c, 136.0f, 404.4f + ty2, 1.25f, CrocBase);
 
-        // ---------- head ----------
+        // ---------- head: big skull, long snout angled down-left, grin, big eyes ----------
         float hy = dy * 1.12f;
-        // neck / shoulder hump
-        Ell(c, 155.6f, 398.4f + hy, 8.4f, 8.8f, -0.42f, CrocInk);
-        Ell(c, 155.6f, 398.4f + hy, 6.6f, 7.0f, -0.42f, CrocBase);
+        // neck: a thick tapered column from the body up into the skull
+        Ell(c, 154.0f, 397.0f + hy, 10.6f, 9.0f, -0.55f, CrocInk);
+        Ell(c, 154.0f, 397.0f + hy, 8.8f, 7.2f, -0.55f, CrocBase);
+        Ell(c, 151.6f, 393.6f + hy, 6.6f, 5.4f, -0.55f, CrocInk);
+        Ell(c, 151.6f, 393.6f + hy, 5.0f, 3.8f, -0.55f, CrocBase);
+        // snout: tapered tube built from overlapping ellipses (wide base -> round tip)
+        float snAx = 137.2f, snAy = 390.6f + hy;     // snout tip centre
+        float snBx = 148.6f, snBy = 383.2f + hy;     // snout root
+        for (int i = 0; i <= 5; i++)
+        {
+            float tt = i / 5f;
+            float px2 = snAx + (snBx - snAx) * tt, py2 = snAy + (snBy - snAy) * tt;
+            float rx = 3.5f + 2.9f * tt;
+            Ell(c, px2, py2, rx, rx * 0.86f, 0.55f, CrocInk);
+        }
+        for (int i = 0; i <= 5; i++)
+        {
+            float tt = i / 5f;
+            float px2 = snAx + (snBx - snAx) * tt, py2 = snAy + (snBy - snAy) * tt - 0.2f;
+            float rx = 2.5f + 2.1f * tt;
+            Ell(c, px2, py2, rx, rx * 0.80f, 0.55f, CrocBase);
+        }
+        // lit top of the snout
+        PipeLine(c, new Rgba(CrocLight.R, CrocLight.G, CrocLight.B, 0.75f), 1.2f, 138.6f, 387.8f + hy, 142.0f, 384.6f + hy, 145.8f, 381.6f + hy);
+        // nostril bump
+        Circ(c, 135.6f, 391.6f + hy, 3.0f, CrocInk);
+        Circ(c, 135.6f, 391.6f + hy, 2.1f, CrocBase);
+        Circ(c, 135.1f, 392.3f + hy, 0.85f, new Rgba(0.13f, 0.22f, 0.05f));
+        // lower jaw: pale wedge under the snout
+        Ell(c, 138.4f, 394.4f + hy, 7.0f, 2.6f, -0.42f, CrocInk);
+        Ell(c, 138.6f, 394.2f + hy, 5.9f, 1.9f, -0.42f, new Rgba(CrocLight.R, CrocLight.G, CrocLight.B, 0.98f));
+        // grin line along the jaw, curling up into the cheek
+        PipeLine(c, CrocInk, 1.3f, 133.4f, 393.8f + hy, 137.4f, 395.2f + hy, 142.4f, 394.8f + hy, 146.2f, 392.4f + hy, 148.6f, 389.4f + hy);
         // skull
-        Ell(c, 148.4f, 386.6f + hy, 9.6f, 8.0f, -0.32f, CrocInk);
-        Ell(c, 148.4f, 386.6f + hy, 8.0f, 6.4f, -0.32f, CrocBase);
-        Ell(c, 150.6f, 382.4f + hy, 5.4f, 2.4f, -0.32f, new Rgba(CrocLight.R, CrocLight.G, CrocLight.B, 0.85f));
-        // snout: stretches to the left and dips a little
-        Ell(c, 137.0f, 387.2f + hy, 8.2f, 4.1f, 0.20f, CrocInk);
-        Ell(c, 137.0f, 387.0f + hy, 6.6f, 2.9f, 0.20f, CrocBase);
-        Ell(c, 137.4f, 385.4f + hy, 4.8f, 1.25f, 0.20f, new Rgba(CrocLight.R, CrocLight.G, CrocLight.B, 0.85f));
-        // nostril bump on the tip
-        Circ(c, 130.6f, 384.6f + hy, 2.6f, CrocInk);
-        Circ(c, 130.6f, 384.6f + hy, 1.7f, CrocBase);
-        Circ(c, 130.1f, 383.9f + hy, 0.8f, new Rgba(0.13f, 0.22f, 0.05f));
-        // lower jaw / chin
-        Ell(c, 139.8f, 393.8f + hy, 6.6f, 3.0f, 0.30f, CrocInk);
-        Ell(c, 139.8f, 393.4f + hy, 5.2f, 2.0f, 0.30f, new Rgba(CrocLight.R, CrocLight.G, CrocLight.B, 0.95f));
-        // mouth line
-        PipeLine(c, CrocInk, 1.35f, 131.6f, 388.6f + hy, 135.8f, 391.2f + hy, 141.0f, 393.6f + hy, 146.6f, 394.8f + hy);
+        Ell(c, 148.2f, 381.6f + hy, 10.4f, 8.4f, -0.26f, CrocInk);
+        Ell(c, 148.2f, 381.6f + hy, 8.8f, 6.8f, -0.26f, CrocBase);
+        Ell(c, 149.8f, 378.0f + hy, 5.6f, 2.2f, -0.26f, new Rgba(CrocLight.R, CrocLight.G, CrocLight.B, 0.72f));
         // cheek folds
-        PipeLine(c, new Rgba(CrocDark.R, CrocDark.G, CrocDark.B, 0.60f), 1.2f, 150.4f, 390.2f + hy, 154.0f, 392.4f + hy, 158.0f, 392.6f + hy);
-        PipeLine(c, new Rgba(CrocDark.R, CrocDark.G, CrocDark.B, 0.50f), 1.1f, 149.4f, 384.6f + hy, 153.6f, 385.6f + hy, 157.0f, 384.4f + hy);
+        PipeLine(c, new Rgba(CrocDark.R, CrocDark.G, CrocDark.B, 0.58f), 1.2f, 151.4f, 386.2f + hy, 154.6f, 388.4f + hy, 158.0f, 389.2f + hy);
+        PipeLine(c, new Rgba(CrocDark.R, CrocDark.G, CrocDark.B, 0.44f), 1.1f, 150.4f, 380.6f + hy, 154.2f, 381.6f + hy, 157.4f, 380.6f + hy);
 
-        // eyes: far (left, narrower) + near (big, oval, tilted)
-        Ell(c, 140.8f, 387.4f + hy, 2.3f, 3.1f, -0.18f, CrocInk);
-        Ell(c, 140.8f, 387.2f + hy, 1.7f, 2.5f, -0.18f, White);
-        Circ(c, 141.1f, 388.6f + hy, 1.05f, new Rgba(0.09f, 0.14f, 0.05f));
-        Ell(c, 146.0f, 386.0f + hy, 4.4f, 2.9f, -0.24f, CrocInk);
-        Ell(c, 146.0f, 385.8f + hy, 3.6f, 2.2f, -0.24f, White);
-        Circ(c, 145.4f, 386.6f + hy, 1.65f, new Rgba(0.08f, 0.13f, 0.05f));
-        Circ(c, 146.0f, 384.9f + hy, 0.75f, new Rgba(1f, 1f, 1f, 0.95f));
-        Circ(c, 144.2f, 384.9f + hy, 0.85f, new Rgba(0.62f, 0.70f, 0.86f, 0.85f));
+        // eyes: far (small, on the snout root) + near (big oval)
+        Ell(c, 140.6f, 385.4f + hy, 2.4f, 3.0f, -0.18f, CrocInk);
+        Ell(c, 140.6f, 385.2f + hy, 1.75f, 2.4f, -0.18f, White);
+        Circ(c, 140.9f, 386.5f + hy, 1.05f, new Rgba(0.09f, 0.14f, 0.05f));
+        Ell(c, 146.4f, 383.8f + hy, 4.7f, 3.1f, -0.24f, CrocInk);
+        Ell(c, 146.4f, 383.6f + hy, 3.8f, 2.35f, -0.24f, White);
+        Circ(c, 145.8f, 384.6f + hy, 1.7f, new Rgba(0.08f, 0.13f, 0.05f));
+        Circ(c, 146.4f, 382.6f + hy, 0.78f, new Rgba(1f, 1f, 1f, 0.95f));
+        Circ(c, 144.6f, 382.7f + hy, 0.88f, new Rgba(0.62f, 0.70f, 0.86f, 0.85f));
 
-        // heavy brow / crest above the eyes
-        PipeLine(c, CrocBrow, 2.7f, 142.0f, 374.6f + hy, 144.8f, 374.8f + hy, 148.2f, 376.8f + hy);
-        PipeLine(c, CrocBrow, 2.0f, 148.2f, 376.8f + hy, 151.6f, 379.6f + hy);
-        Circ(c, 141.8f, 374.2f + hy, 1.6f, CrocBrow);
+        // brow tuft (dark brown crest hovering over the eyes)
+        PipeLine(c, CrocBrow, 2.8f, 141.6f, 373.6f + hy, 145.6f, 372.6f + hy, 149.8f, 373.8f + hy, 152.4f, 376.4f + hy);
+        PipeLine(c, CrocBrow, 1.9f, 152.4f, 376.4f + hy, 153.8f, 379.6f + hy);
+        Circ(c, 141.4f, 373.4f + hy, 1.6f, CrocBrow);
     }
 
     }
